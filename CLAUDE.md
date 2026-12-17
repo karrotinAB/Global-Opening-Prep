@@ -132,12 +132,12 @@ Firestore `roles/{이메일(소문자)}` 문서의 `level`. **문서가 없는 �
 - **제품:** `div#obj{번호}.item01`
   ```html
   <div id="obj347628" class="item01 selectable ui-draggable"
-       alt="쇼핑백 베어 스트라이프 와인" data-item="07005574"
-       data-amtk="2500" data-marginamt="1749" data-groupname="쇼핑백_100_370_20"
+       alt="(제품명)" data-item="(제품코드)"
+       data-amtk="(판매가)" data-groupname="(분류)_가로_세로_깊이"
        data-imagenum="1" data-displaymethod="01"
-       title="￦2,500 [07005574]쇼핑백 베어 스트라이프 와인 #347628"
+       title="￦(판매가) [(제품코드)](제품명) #347628"
        style="left:63px; top:453px; width:50px; height:185px;
-              background-image:url('https://img.artbox.kr/goods/20250121/07005574.jpg')">
+              background-image:url('https://img.artbox.kr/goods/(날짜)/(제품코드).jpg')">
   ```
   - `data-item` = **사내 제품코드** (바코드 아님), `alt` = 제품명, `data-amtk` = 판매가
   - 제품 사진 = 배경 이미지 URL
