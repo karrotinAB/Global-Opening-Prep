@@ -1124,3 +1124,12 @@ body.pfit .pages .page-block { scroll-snap-align: start; scroll-margin-top: 12px
 .cv-blk-c-e, .cv-blk-c-w { top: calc(50% - 11px); width: 7px; height: 22px; cursor: ew-resize; }
 .cv-blk-c-e { right: -5px; } .cv-blk-c-w { left: -5px; }
 .page-block .pcanvas .cv-bgrp:has(> .cv-blk) .cv-item { cursor: move; }
+
+/* 고유번호로 불러오기 (IT실 연결) */
+.api-box { border: 1px solid #ddd; border-radius: 8px; padding: 8px 10px; margin: 8px 0; background: #fafafa; }
+.api-box summary { cursor: pointer; font-weight: 700; }
+.api-box .api-nums { min-height: 56px; margin-top: 6px; }
+.api-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+.api-row .se-input { flex: 1 1 140px; min-width: 0; }
+.api-keep { display: block; font-size: 12px; margin-top: 4px; }
+.api-msg { font-size: 12px; }
