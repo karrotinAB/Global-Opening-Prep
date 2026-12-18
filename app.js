@@ -2670,28 +2670,24 @@ function apiBox(ta) {
     if (bad.length) alert('못 불러온 매대가 있어요:\n\n' + bad.slice(0, 15).join('\n') + (bad.length > 15 ? `\n… 외 ${bad.length - 15}개` : ''));
   };
   return h('details', { class: 'api-box', open: true },
-    h('summary', {}, '🔢 고유번호로 불러오기 (IT실 연결 · 북마크 대신)'),
+    h('summary', {}, '🔢 고유번호로 불러오기'),
     nums,
     h('div', { class: 'api-row' }, id, pw, key),
     h('label', { class: 'api-keep' }, keep, ' 이 PC에 아이디·비밀번호·key 기억하기'),
     h('div', { class: 'api-row' }, go, msg),
-    h('p', { class: 'mut' }, '불러오면 아래 칸에 자동으로 들어가요. 북마크로 복사한 내용을 직접 붙여넣어도 돼요.'));
+    h('p', { class: 'mut' }, '불러오면 아래 칸에 자동으로 들어가요. 결과(JSON)를 직접 붙여넣어도 돼요.'));
 }
 /* ---------- 새 POG 가져오기 ---------- */
 $('#btn-import').onclick = openImport;
 function openImport() {
-  const base = location.href.replace(/[#?].*$/, '').replace(/[^/]*$/, '');
-  const bm = `javascript:(function(){var s=document.createElement('script');s.charset='utf-8';s.src='${base}pog-grab.js?v='+Date.now();document.body.appendChild(s);})();`;
-  const link = h('a', { class: 'bm-link', href: bm, onclick: e => { e.preventDefault(); toast('이 버튼을 북마크바로 끌어다 놓으세요'); } }, '📥 POG 가져오기');
   const ta = h('textarea', { class: 'import-ta', placeholder: '여기에 붙여넣기 (Ctrl+V)' });
   const go = h('button', { class: 'btn primary' }, '가져오기');
   const close = modal(h('div', {},
     h('h3', {}, '새 POG 가져오기'),
     h('ol', { class: 'steps' },
-      h('li', {}, '처음 한 번만: 아래 버튼을 브라우저 북마크바로 끌어다 놓으세요. ', link),
-      h('li', {}, 'POG 사이트에서 매장의 매대 목록 화면을 열고 북마크를 누르세요. 체크한 매대만 가져오고, 아무것도 체크 안 하면 전체를 가져와요. (매대 보기 화면에서 누르면 그 매대 하나만)'),
-      h('li', {}, '다 모이면 뜨는 창에서 \'복사하기\'를 누르고, 아래 칸에 붙여넣으세요.')),
-   
+      h('li', {}, "POG 사이트 매대 목록에서 가져올 매대를 체크하고 '고유번호복사'를 누르세요."),
+      h('li', {}, "아래 '🔢 고유번호로 불러오기' 칸에 붙여넣고 아이디·비밀번호·key를 넣은 뒤 '불러오기'를 누르세요."),
+      h('li', {}, "불러온 내용이 그 아래 칸에 들어가면 '가져오기'를 누르세요.")),
     apiBox(ta), ta,
     h('p', { class: 'mut' }, '매대 옆으로 완전히 벗어난 제품(매대 밖에 빼둔 제품)은 가져오지 않아요.'),
     h('div', { class: 'modal-act' }, go)));
@@ -3139,8 +3135,9 @@ function grabPaste(mode, target) {
   const close = modal(h('div', {},
     h('h3', {}, mode === 'replace' ? `대체하기 · '${displayName(target)}'` : '매대 추가하기'),
     h('ol', { class: 'steps' },
-      h('li', {}, 'POG 사이트에서 매대 보기 화면(여러 개면 매대 목록에서 체크)을 열고 북마크(📥 POG 가져오기)를 누르세요.'),
-      h('li', {}, "'복사하기'를 누르고 아래 칸에 붙여넣으세요.")),
+      h('li', {}, "POG 사이트 매대 목록에서 가져올 매대를 체크하고 '고유번호복사'를 누르세요."),
+      h('li', {}, "아래 '🔢 고유번호로 불러오기' 칸에 붙여넣고 아이디·비밀번호·key를 넣은 뒤 '불러오기'를 누르세요."),
+      h('li', {}, "불러온 내용이 그 아래 칸에 들어가면 '다음'를 누르세요.")),
     apiBox(ta), ta, h('p', { class: 'mut' }, '매대 밖에 빼둔 제품은 가져오지 않아요.'),
     h('div', { class: 'modal-act' }, go)));
   go.onclick = () => {
@@ -3234,9 +3231,9 @@ function openRegrabAuto(hintFx) {
     h('h3', {}, 'POG 사이트에서 다시 가져오기'),
     h('p', { class: 'mut' }, '이미 입력한 매대명·매대 타입·고리·이외집기·메모·사진·메모 상자는 그대로 두고, 제품과 집기만 최신으로 바꿔요.'),
     h('ol', { class: 'steps' },
-      h('li', {}, hintFx ? `POG 사이트에서 '${hintFx.mdName}' 매대 보기 화면을 열고 북마크(📥 POG 가져오기)를 누르세요.`
-        : 'POG 사이트에서 고친 매대의 보기 화면을 열고 북마크(📥 POG 가져오기)를 누르세요. 여러 개면 매대 목록에서 체크하고 누르세요.'),
-      h('li', {}, "'복사하기'를 누르고 아래 칸에 붙여넣으세요.")),
+      h('li', {}, "POG 사이트 매대 목록에서 가져올 매대를 체크하고 '고유번호복사'를 누르세요."),
+      h('li', {}, "아래 '🔢 고유번호로 불러오기' 칸에 붙여넣고 아이디·비밀번호·key를 넣은 뒤 '불러오기'를 누르세요."),
+      h('li', {}, "불러온 내용이 그 아래 칸에 들어가면 '미리보기'를 누르세요.")),
     apiBox(ta), ta, h('p', { class: 'mut' }, '매대 밖에 빼둔 제품은 가져오지 않아요.'),
     h('div', { class: 'modal-act' }, go)));
   go.onclick = () => {
