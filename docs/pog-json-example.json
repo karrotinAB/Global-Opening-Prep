@@ -1,0 +1,271 @@
+{
+  "source": "pog.artbox.kr",
+  "ver": 1,
+  "storeCode": "000000",
+  "storeName": "SAMPLE STORE",
+  "saup": "00",
+  "grabbedAt": "2026-12-18T10:00:00+09:00",
+  "fixtures": [
+    {
+      "mdidx": "347625",
+      "teamName": "01 디자인지제",
+      "mdName": "카드/편지지/봉투_2_2600_1000",
+      "note": "슬림",
+      "bayCount": 2,
+      "shelfCount": 8,
+      "pipeCount": 0,
+      "itemCount": 3,
+      "src": {
+        "mdtype": "",
+        "mdcnt": 2,
+        "bays": [
+          {
+            "no": 1,
+            "left": 50,
+            "top": 100,
+            "w": 400,
+            "h": 650,
+            "wmm": 800,
+            "hmm": 1630
+          },
+          {
+            "no": 2,
+            "left": 450,
+            "top": 100,
+            "w": 400,
+            "h": 650,
+            "wmm": 800,
+            "hmm": 1630
+          }
+        ],
+        "bodies": [
+          {
+            "id": "md-body1",
+            "left": 50,
+            "top": 100,
+            "w": 400,
+            "h": 650
+          },
+          {
+            "id": "md-body2",
+            "left": 450,
+            "top": 100,
+            "w": 400,
+            "h": 650
+          }
+        ],
+        "memos": [
+          {
+            "text": "DP장",
+            "x": 60,
+            "y": 60,
+            "w": 80,
+            "h": 30
+          }
+        ]
+      },
+      "panels": [
+        {
+          "id": "md-body1",
+          "x": 50,
+          "y": 100,
+          "w": 400,
+          "h": 650,
+          "color": "rgb(214, 214, 214)"
+        },
+        {
+          "id": "md-body2",
+          "x": 450,
+          "y": 100,
+          "w": 400,
+          "h": 650,
+          "color": "rgb(214, 214, 214)"
+        }
+      ],
+      "props": [
+        {
+          "id": "347626",
+          "kind": "선반",
+          "opt": "",
+          "x": 50,
+          "y": 436,
+          "w": 400,
+          "h": 8
+        },
+        {
+          "id": "347627",
+          "kind": "선반",
+          "opt": "",
+          "x": 450,
+          "y": 436,
+          "w": 400,
+          "h": 8
+        },
+        {
+          "id": "347630",
+          "kind": "파이프",
+          "opt": "Y",
+          "x": 450,
+          "y": 200,
+          "w": 400,
+          "h": 6
+        }
+      ],
+      "items": [
+        {
+          "id": "347628",
+          "code": "00000001",
+          "name": "(제품명 예시) 카드 A",
+          "price": 2500,
+          "group": "카드_100_150_5",
+          "img": "https://img.artbox.kr/goods/20250101/00000001.jpg",
+          "z": 1,
+          "x": 63,
+          "y": 300,
+          "w": 50,
+          "h": 136,
+          "barcode": "8800000000001",
+          "pteam": "디자인문구",
+          "mid": "카드",
+          "big": "문구",
+          "data": {
+            "displaymethod": "01"
+          },
+          "small": "(소분류)",
+          "width": 100,
+          "height": 150,
+          "depth": 5,
+          "packQty": 20
+        },
+        {
+          "id": "347629",
+          "code": "00000002",
+          "name": "(제품명 예시) 편지지 B",
+          "price": 3000,
+          "group": "편지지_200_280_10",
+          "img": "https://img.artbox.kr/goods/20250101/00000002.jpg",
+          "z": 1,
+          "x": 120,
+          "y": 330,
+          "w": 60,
+          "h": 106,
+          "barcode": "8800000000002",
+          "pteam": "디자인문구",
+          "mid": "편지지",
+          "big": "문구",
+          "data": {
+            "displaymethod": "01"
+          },
+          "small": "(소분류)",
+          "width": 200,
+          "height": 280,
+          "depth": 10,
+          "packQty": 10
+        },
+        {
+          "id": "347631",
+          "code": "00000003",
+          "name": "(제품명 예시) 봉투 C",
+          "price": 1000,
+          "group": "봉투_110_220_3",
+          "img": "https://img.artbox.kr/goods/20250101/00000003.jpg",
+          "z": 2,
+          "x": 500,
+          "y": 206,
+          "w": 40,
+          "h": 120,
+          "barcode": "",
+          "pteam": "디자인문구",
+          "mid": "봉투",
+          "big": "문구",
+          "data": {
+            "displaymethod": "02"
+          },
+          "small": "(소분류)",
+          "width": 110,
+          "height": 220,
+          "depth": 3,
+          "packQty": 50
+        }
+      ]
+    },
+    {
+      "mdidx": "350001",
+      "teamName": "02 패션잡화",
+      "mdName": "양말_1_1800_450",
+      "note": "",
+      "bayCount": 1,
+      "shelfCount": 0,
+      "pipeCount": 0,
+      "itemCount": 1,
+      "src": {
+        "mdtype": "B",
+        "mdcnt": 1,
+        "bays": [
+          {
+            "no": 1,
+            "left": 50,
+            "top": 100,
+            "w": 225,
+            "h": 900,
+            "wmm": 450,
+            "hmm": 1800
+          }
+        ],
+        "bodies": [
+          {
+            "id": "md-body1",
+            "left": 50,
+            "top": 100,
+            "w": 225,
+            "h": 900
+          }
+        ],
+        "memos": []
+      },
+      "panels": [
+        {
+          "id": "md-body1",
+          "x": 50,
+          "y": 100,
+          "w": 225,
+          "h": 900,
+          "color": "rgb(214, 214, 214)",
+          "bg": {
+            "img": "url(\"https://pog.artbox.kr/images/tagongbg.gif\")",
+            "size": "12.5px 12.5px",
+            "pos": "0px 0px"
+          }
+        }
+      ],
+      "props": [],
+      "items": [
+        {
+          "id": "350002",
+          "code": "00000004",
+          "name": "(제품명 예시) 양말 D",
+          "price": 3900,
+          "group": "양말_90_250_5",
+          "img": "https://img.artbox.kr/goods/20250101/00000004.jpg",
+          "z": 1,
+          "x": 80,
+          "y": 150,
+          "w": 45,
+          "h": 125,
+          "barcode": "8800000000003",
+          "pteam": "패션잡화",
+          "mid": "양말",
+          "big": "잡화",
+          "data": {
+            "displaymethod": "03"
+          },
+          "small": "(소분류)",
+          "width": 90,
+          "height": 250,
+          "depth": 5,
+          "packQty": 12
+        }
+      ]
+    }
+  ]
+}
