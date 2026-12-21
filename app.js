@@ -3878,7 +3878,7 @@ function renderDwList() {
     : [h('div', {}, dw.tab === 'on' ? '볼 매장을 고르세요.' : '번역할 매장을 고르세요.'), h('div', { class: 'mut' }, 'VMD실이 내보낸 도면만 나와요.')]));
 }
 function closeDw() {
-  dw.unsubs.forEach(u => u()); dw.unsubs = []; dw.id = null; dw.doc = null; dw.versions = []; dw.vId = null; dw.tr = {}; dw.sel = null;
+  dw.unsubs.forEach(u => u()); dw.unsubs = []; dw.id = null; dw.doc = null; dw.versions = []; dw.vId = null; dw.tr = {}; dw.sel = null; dw.msel = new Set();
   $('#dw-body')?.classList.add('hidden'); $('#dw-empty')?.classList.remove('hidden');
   $('#v-dw .split')?.classList.remove('list-off');
 }
@@ -4333,10 +4333,10 @@ function drawingView(v, mode, { onPick, onPickMany, used, selId, picks, onLab, p
     if (mode === 'en') {
       const s0 = ctx ? dwRowState(g, ctx.vId, ctx.trDoc, ctx.lang) : dwRowState(g), m = s0.m, sc = m.sc || 1;
       const look = dw.tab === 'on' || !onLab; // 보기만 (온라인 도면·PDF): 점선·끌기 없음
-      const el = h('div', { class: 'dw-lab' + (s0.need && !look ? ' need' : '') + (g.id === selId && !look ? ' on' : '') + (!look && canEdit('drawing-trans') ? ' edit' : ''),
+      const el = h('div', { class: 'dw-lab' + (s0.need && !look ? ' need' : '') + ((g.id === selId || dw.msel?.has(g.id)) && !look ? ' on' : '') + (!look && canEdit('drawing-trans') ? ' edit' : ''),
         style: `left:${pct(g.x + g.w / 2 + (m.dx || 0), v.w)};top:${pct(g.y + (m.dy || 0), v.h)};width:${pct(g.w * (m.wd || 1), v.w)};font-size:${(g.fs * 0.82 * sc / v.w * 100).toFixed(4)}cqw` },
         (s0.show || g.ko).replace(/ ?\/ ?/g, '/'));
-      el.title = g.ko;
+      el.title = g.ko; el.dataset.gid = g.id;
       if (!look) el.addEventListener('pointerdown', e => dragLabel(e, g, wrap, v));
       wrap.append(el);
     } else if (only) { if (g.id === only) wrap.append(h('div', { class: 'dw-box fd-on' + fdBelow(g), style: `left:${pct(g.x, v.w)};top:${pct(g.y, v.h)};width:${pct(g.w, v.w)};height:${pct(g.h, v.h)}`, title: g.ko }));
@@ -4380,20 +4380,25 @@ function drawingView(v, mode, { onPick, onPickMany, used, selId, picks, onLab, p
   return outer;
 }
 function dragLabel(e, g, wrap, v) {
-  const el0 = e.currentTarget, pick = () => { dw.sel = g.id; renderDwSide(); $$('.dw-lab.on', wrap).forEach(x => x.classList.remove('on')); el0.classList.add('on'); };
+  const el0 = e.currentTarget, pick = () => { if (!dw.msel?.has(g.id)) dw.msel = new Set(); dw.sel = g.id; renderDwSide(); paintDwSel(wrap); };
+  // 여러 개 고르기 (사용자): Shift·Ctrl(⌘)+클릭, 터치는 '여러 글자 고르기'를 켜고 톡
+  if (e.shiftKey || e.ctrlKey || e.metaKey || dw.multiLab) { e.preventDefault(); e.dwHandled = true; toggleDwSel(g.id); paintDwSel(wrap); return; }
   if (e.pointerType === 'touch') { dwLongPress(e, g, wrap, v, pick); return; } // 터치: 톡 = 고르기, 꾹 누르면 떠올라서 끌기 (아래 손가락 규칙)
   pick();
   if (!canEdit('drawing-trans')) return;
   e.preventDefault(); e.dwHandled = true;
   const el = e.currentTarget, m0 = dwRowState(g).m, k = v.w / wrap.clientWidth / ZM(), sx = e.clientX, sy = e.clientY, dx0 = m0.dx || 0, dy0 = m0.dy || 0, pid = e.pointerId;
   let dx = dx0, dy = dy0, moved = false;
-  const put = (a, b) => { el.style.left = `${((g.x + g.w / 2 + a) / v.w * 100).toFixed(3)}%`; el.style.top = `${((g.y + b) / v.h * 100).toFixed(3)}%`; };
+  // 고른 글자가 여럿이면 같이 옮김
+  const mates = dw.msel?.size > 1 && dw.msel.has(g.id) ? (v.groups || []).filter(x => x.id !== g.id && dw.msel.has(x.id)).map(x => { const m = dwRowState(x).m; return { x, el: wrap.querySelector(`.dw-lab[data-gid="${CSS.escape(x.id)}"]`), dx: m.dx || 0, dy: m.dy || 0 }; }) : [];
+  const put = (a, b) => { el.style.left = `${((g.x + g.w / 2 + a) / v.w * 100).toFixed(3)}%`; el.style.top = `${((g.y + b) / v.h * 100).toFixed(3)}%`;
+    for (const o of mates) if (o.el) { o.el.style.left = `${((o.x.x + o.x.w / 2 + o.dx + a - dx0) / v.w * 100).toFixed(3)}%`; o.el.style.top = `${((o.x.y + o.dy + b - dy0) / v.h * 100).toFixed(3)}%`; } };
   const mv = ev => {
     if (ev.pointerId !== pid) return;
     if (dwTouch.pinch) { put(dx0, dy0); moved = false; return; } // 두 손가락이 되면 옮기기 취소
     dx = dx0 + (ev.clientX - sx) * k; dy = dy0 + (ev.clientY - sy) * k; moved = true; put(dx, dy);
   };
-  const up = ev => { if (ev.pointerId !== pid) return; window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); if (moved && !dwTouch.pinch) saveDwTr(g.id, { dx: +dx.toFixed(2), dy: +dy.toFixed(2) }); };
+  const up = ev => { if (ev.pointerId !== pid) return; window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); if (moved && !dwTouch.pinch) dwBatch(mates.length ? `글자 ${mates.length + 1}개 옮김` : '', () => { saveDwTr(g.id, { dx: +dx.toFixed(2), dy: +dy.toFixed(2) }); for (const o of mates) saveDwTr(o.x.id, { dx: +(o.dx + dx - dx0).toFixed(2), dy: +(o.dy + dy - dy0).toFixed(2) }); }); };
   window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
 }
 function renderDwStage() {
@@ -4410,8 +4415,10 @@ function renderDwStage() {
       canEdit('drawing') && HAS_TOUCH ? h('button', { class: 'btn small dw-multi' + (dw.multiPick ? ' primary' : ''), type: 'button', onclick: () => { dw.multiPick = !dw.multiPick; renderDwStage(); } },
         dw.multiPick ? '☑ 여러 칸 고르는 중 (끄기)' : '☐ 여러 칸 고르기') : null)
     : dw.tab === 'on' ? h('div', { class: 'dw-legend' }, `${$('#dw-ver').textContent} · ${en ? dw.lang : '한국어'}`)
-    : h('div', { class: 'dw-legend' }, en ? (HAS_TOUCH ? '글자를 꾹 누르면 살짝 떠올라요 → 그대로 끌어서 옮겨요. 톡 누르면 오른쪽에서 고쳐요. 두 손가락으로 확대. 회색 점선 = 아직 번역 안 된 글자' : '글자를 끌어서 옮길 수 있어요. 누르면 오른쪽에서 고쳐요. 회색 점선 = 아직 번역 안 된 글자') : '한글 원본이에요.');
+    : h('div', { class: 'dw-legend' }, en ? (HAS_TOUCH ? '글자를 꾹 누르면 살짝 떠올라요 → 그대로 끌어서 옮겨요. 톡 누르면 오른쪽에서 고쳐요. 두 손가락으로 확대. 회색 점선 = 아직 번역 안 된 글자' : '글자를 끌어서 옮길 수 있어요. 누르면 오른쪽에서 고쳐요. Shift·Ctrl+클릭으로 여러 개 골라 칸 폭·크기를 같이 바꿔요. 회색 점선 = 아직 번역 안 된 글자') : '한글 원본이에요.');
   const pickable = dw.tab === 'up' && canEdit('drawing');
+  if (dw.tab === 'tr' && en && HAS_TOUCH && canEdit('drawing-trans')) legend.append(' ', h('button', { class: 'btn small dw-multi' + (dw.multiLab ? ' primary' : ''), type: 'button', onclick: () => { dw.multiLab = !dw.multiLab; renderDwStage(); } },
+    dw.multiLab ? '☑ 여러 글자 고르는 중 (끄기)' : '☐ 여러 글자 고르기'));
   box.classList.toggle('nopan', pickable && !dw.cropping && !!dw.multiPick); // 터치: 네모 그리기 중에는 한 손가락 = 그리기
   if (pickable && dw.cropping) { renderCropStage(box, v); return; }
   const hits = pickable ? null : dwFindHits(v);
@@ -4707,6 +4714,32 @@ function dwTrack(key, label, undoFn, redoFn) {
   else { dwu.steps.push({ key, t: now, label, undo: undoFn, redo: redoFn }); if (dwu.steps.length > 100) dwu.steps.shift(); }
   dwu.redo = []; dwUndoBtns();
 }
+// 여러 번 저장을 되돌리기 한 번으로 묶음 (여러 글자 한꺼번에 고칠 때)
+function dwBatch(label, fn) {
+  if (dwu.busy) { fn(); return; }
+  if (dwu.id !== dw.id) { dwu.steps = []; dwu.redo = []; dwu.id = dw.id; }
+  const n0 = dwu.steps.length; fn();
+  const add = dwu.steps.splice(n0);
+  if (add.length < 2) { dwu.steps.push(...add); return; }
+  dwu.steps.push({ key: 'batch|' + Date.now(), t: 0, label: label || add[0].label,
+    undo: async () => { for (const x of [...add].reverse()) await x.undo(); }, redo: async () => { for (const x of add) await x.redo(); } });
+  dwUndoBtns();
+}
+// 도면 번역 글자 여러 개 고르기 (사용자: 여러 칸 칸 폭을 같이 바꾸기)
+function dwSelIds() { return dw.msel?.size ? [...dw.msel] : (dw.sel ? [dw.sel] : []); }
+function toggleDwSel(id) {
+  const s = dw.msel?.size ? dw.msel : new Set(dw.sel ? [dw.sel] : []);
+  s.has(id) ? s.delete(id) : s.add(id);
+  dw.msel = s; dw.sel = s.has(id) ? id : ([...s].at(-1) || null);
+  if (s.size <= 1) dw.msel = new Set();
+  renderDwSide();
+}
+function clearDwSel() { dw.msel = new Set(); dw.sel = null; paintDwSel(); renderDwSide(); }
+function paintDwSel(root = document.querySelector('#dw-stage')) {
+  if (!root) return; const ids = new Set(dwSelIds());
+  root.querySelectorAll('.dw-lab[data-gid]').forEach(x => x.classList.toggle('on', ids.has(x.dataset.gid)));
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && dw.tab === 'tr' && dw.msel?.size && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) clearDwSel(); });
 async function dwDoUndo(redo = false) {
   if (dwu.busy || dwu.id !== dw.id) return;
   const from = redo ? dwu.redo : dwu.steps, to = redo ? dwu.steps : dwu.redo;
@@ -4867,7 +4900,26 @@ function renderDwSide() {
     if (ed && glLoaded) publishDw(v, states);
     nodes.push(h('div', { class: 'se-head' }, h('b', {}, `ver.${v.no}${dwFinal(dw.doc) === v.id ? ' ★최종본' : ''} · ${dw.lang}`),
       h('span', { class: needN ? 'badge warn' : 'badge final' }, needN ? `확인 필요 ${needN}` : '모두 번역됨')));
-    const g = groups.find(x => x.id === dw.sel);
+    const mids = dw.msel?.size > 1 ? groups.filter(x => dw.msel.has(x.id)) : [];
+    const g = mids.length ? null : groups.find(x => x.id === dw.sel);
+    if (mids.length) {
+      // 여러 글자를 한꺼번에: 글자 크기·칸 폭·위치
+      const ms = mids.map(x => dwRowState(x).m), same = f => { const a = ms.map(m => String(m[f] || 1)); return a.every(x => x === a[0]) ? a[0] : ''; };
+      const all = (label, fn) => { dwBatch(label, () => mids.forEach(fn)); renderDwStage(); renderDwSide(); };
+      const mk = (vals, f, label) => { const sl = h('select', { class: 'nb-sel', disabled: !ed }, h('option', { value: '' }, '섞임'), ...vals.map(x => h('option', { value: x }, Math.round(x * 100) + '%')));
+        sl.value = same(f); sl.onchange = () => { if (sl.value) all(`글자 ${mids.length}개 ${label}`, x => saveDwTr(x.id, { [f]: Number(sl.value) })); }; return sl; };
+      const st = Math.max(0.5, (v.crop?.w || v.w) / 300);
+      const nb = (t, ax, ay) => h('button', { class: 'btn small dw-nudge', type: 'button', title: '고른 글자 모두 조금씩 옮기기', onclick: () => all(`글자 ${mids.length}개 옮김`, x => { const m = dwRowState(x).m; saveDwTr(x.id, { dx: +((m.dx || 0) + ax * st).toFixed(2), dy: +((m.dy || 0) + ay * st).toFixed(2) }); }) }, t);
+      nodes.push(sec(`고른 글자 ${mids.length}개`,
+        h('div', { class: 'tr-ko', style: 'max-height:120px;overflow:auto' }, mids.map(x => x.ko).join('\n')),
+        h('p', { class: 'se-help' }, '여기서 바꾸면 고른 글자에 모두 같이 들어가요. Shift·Ctrl+클릭으로 더 고르거나 빼고, Esc로 고르기를 풀어요.'),
+        ed ? h('div', { class: 'se-btns dw-nudges' }, h('span', { class: 'nb-l' }, '글자 위치'), nb('◀', -1, 0), nb('▲', 0, -1), nb('▼', 0, 1), nb('▶', 1, 0)) : null,
+        h('div', { class: 'se-btns' }, h('span', { class: 'nb-l' }, '글자 크기'), mk([0.6, 0.7, 0.8, 0.9, 1, 1.2, 1.4, 1.7, 2], 'sc', '글자 크기'),
+          h('span', { class: 'nb-l' }, '칸 폭'), mk([0.6, 0.8, 1, 1.2, 1.5, 2, 2.5, 3], 'wd', '칸 폭')),
+        h('div', { class: 'se-btns' },
+          ed ? h('button', { class: 'btn small ghost', onclick: () => all(`글자 ${mids.length}개 처음대로`, x => saveDwTr(x.id, { dx: 0, dy: 0, sc: 1, wd: 1 })) }, '위치·크기 처음대로') : null,
+          h('button', { class: 'btn small ghost', onclick: () => clearDwSel() }, '고르기 풀기'))));
+    }
     if (g) {
       const s0 = dwRowState(g);
       const ta = h('textarea', { class: 'se-memo', rows: 3, placeholder: s0.a.text, disabled: !ed, title: 'Enter로 줄을 바꿀 수 있어요' }); ta.value = s0.value;
@@ -4896,9 +4948,9 @@ function renderDwSide() {
     }
     const only = h('input', { type: 'checkbox', checked: dw.onlyNeed }); only.onchange = () => { dw.onlyNeed = only.checked; renderDwSide(); };
     nodes.push(sec(`매대명 ${groups.length}개`, h('label', { class: 'nb-chk' }, only, ' 확인 필요만'),
-      h('div', { class: 'dw-glist' }, ...states.filter(([, s0]) => !dw.onlyNeed || s0.need).map(([x, s0]) => h('div', { class: 'dw-gi' + (s0.need ? ' need' : '') + (x.id === dw.sel ? ' on' : ''), onclick: () => { dw.sel = x.id; renderDwStage(); renderDwSide(); } },
+      h('div', { class: 'dw-glist' }, ...states.filter(([, s0]) => !dw.onlyNeed || s0.need).map(([x, s0]) => h('div', { class: 'dw-gi' + (s0.need ? ' need' : '') + (dwSelIds().includes(x.id) ? ' on' : ''), onclick: ev => { if (ev.shiftKey || ev.ctrlKey || ev.metaKey || dw.multiLab) { toggleDwSel(x.id); paintDwSel(); return; } dw.msel = new Set(); dw.sel = x.id; renderDwStage(); renderDwSide(); } },
         h('span', { class: 'ko' }, x.ko), h('span', { class: 'en' }, s0.need ? '!' : s0.show))))));
-    nodes.push(sec('버전 기록', ...vers.filter(x => x.exported).map(x => verCard(x, { canStar: false, onOpen: () => { dw.vId = x.id; dw.sel = null; renderDw(); } }))));
+    nodes.push(sec('버전 기록', ...vers.filter(x => x.exported).map(x => verCard(x, { canStar: false, onOpen: () => { dw.vId = x.id; dw.sel = null; dw.msel = new Set(); renderDw(); } }))));
   }
   box.replaceChildren(...nodes);
 }
