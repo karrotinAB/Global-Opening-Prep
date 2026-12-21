@@ -1133,3 +1133,6 @@ body.pfit .pages .page-block { scroll-snap-align: start; scroll-margin-top: 12px
 .api-row .se-input { flex: 1 1 140px; min-width: 0; }
 .api-keep { display: block; font-size: 12px; margin-top: 4px; }
 .api-msg { font-size: 12px; }
+
+/* 글자 인식으로 읽은 윤곽선 매대명 칸 (도면 업로드) */
+.dw-box.pick.ocr { border: 1.5px dashed #f7931e; background: rgba(247, 147, 30, .12); }
