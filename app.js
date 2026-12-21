@@ -3998,6 +3998,7 @@ async function analyzeSvg(text) {
     : [0, 0, parseFloat(svg.getAttribute('width')) || 1000, parseFloat(svg.getAttribute('height')) || 700];
   if (!svg.getAttribute('viewBox')) svg.setAttribute('viewBox', `${vx} ${vy} ${vw} ${vh}`);
   const clean = new XMLSerializer().serializeToString(svg);
+  svg.querySelectorAll(OCR_SHAPES).forEach((e, i) => e.setAttribute('data-oi', i)); // 윤곽선 글자 찾기용 번호 (바탕 SVG에서 지울 때)
   const host = h('div', { style: 'position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none' });
   const live = document.importNode(svg, true);
   live.setAttribute('width', vw); live.setAttribute('height', vh);
@@ -4015,15 +4016,148 @@ async function analyzeSvg(text) {
       }
     });
   });
+  let ocr = { lines: [], drop: new Set(), n: 0 };
+  try { ocr = await ocrOutlines(live, root, k, lines, vh); } catch (e) { console.warn('윤곽선 글자 인식 실패', e); ocr.err = e.message || String(e); }
+  lines.push(...ocr.lines);
   host.remove();
-  // 바탕(영문 도면용): 검은 글씨만 남기고 나머지 글자를 지움
+  // 바탕(영문 도면용): 검은 글씨만 남기고 나머지 글자를 지움. 글자 인식으로 읽은 윤곽선 매대명 모양도 지움
   const base = svg.cloneNode(true);
+  base.querySelectorAll('[data-oi]').forEach(e => { if (ocr.drop.has(e.getAttribute('data-oi'))) e.remove(); else e.removeAttribute('data-oi'); });
   base.querySelectorAll('text').forEach((t, ti) => {
     const ls = leaves(t), keep = ls.filter((_, li) => dark.has(ti + ':' + li));
     if (!keep.length) t.remove(); else if (keep.length < ls.length) ls.forEach((el, li) => { if (!dark.has(ti + ':' + li)) el.remove(); });
   });
-  return { w: vw, h: vh, clean, base: new XMLSerializer().serializeToString(base), lines: lines.length, darkKept: dark.size, groups: groupLines(lines) };
+  return { w: vw, h: vh, clean, base: new XMLSerializer().serializeToString(base), lines: lines.length, darkKept: dark.size, ocrN: ocr.n, ocrErr: ocr.err || '', groups: groupLines(lines) };
 }
+/* 윤곽선 매대명 글자 인식 (사용자: Global 도면은 늘 SVG인데 가끔 매대명이 글자가 아니라 윤곽선(모양)으로 옴 — 예: 라라포트 히라쓰카)
+   색 있는(검정·회색·흰색이 아닌) 채움 모양 중 글자 크기인 조각을 가까운 것끼리 묶고, 줄마다 그 모양만 검게 그려서 tesseract.js(kor+eng, lib/tess, 브라우저 안에서만)로 읽음.
+   읽은 줄은 글자 줄(lines)처럼 매대명 묶음에 들어가고(ocr: true), 바탕 SVG(영문 도면)에서는 그 모양을 지움. 글자가 안 읽힌 덩어리(그림·표시)는 그대로 둠 */
+// 글자 인식 오타 고치기 (Korea-Store-Prep와 같음: 자주 쓰는 매대명 낱말 MD_WORDS + 용어 사전·이 도면 글자 낱말과 자모 거리로 비교)
+const MD_WORDS = '토트백 가방 미니게임 상단 마리모 데코덴 ACC ART ART페인팅 BT마이크 BT스피커 BT이어폰 PEN RC카 TALE USB 가계부 가습기 가정용 건전지 게이밍 게임 게임굿즈 겨울 계산기 고데기 고데기집기 공병 공유기 구강 구슬꿰기 금고 기획매대 나노블럭 노트 노트북 다마고치 단어장 단우산 담곰이 델가드 드라이기 드론 디바이스 디제 디지털 딘토 레고 렌케 롤리폴리 롬앤 리락쿠마 리필심 릴렉싱 립밤 마니또 마라 마사지 마스크팩 마우스 말랑이 말하는인형 맥세이프 머그컵 머니건 멀티탭 메모수첩 메신저백 모나미 모카돌 목쿠션 몬치치 몬콜레 무드등 문구 문답카드 미니가방 미니게임류 미니청소기 미니카 미니편지지 미쓰비시 미피 민트 밍싱 바스볼 반프레스토 방송용 배터리 백팩 밴드 뱃지 보드게임 보석 보석자수 보조 봉투 부시로드 뷰티 브러쉬 사입랜덤 산리오 삼각대 생잡 생잡미니카 생잡인형 샥즈 섬유향수 세주인형 세트펜 셀카봉 소니엔젤 손거울 쇼핑백 수능시계 수면안대 수비니어 술게임 술잔 스마트 스마트홀더 스미스키 스케쥴러 스퀴시 스타킹 스타핑 스탑워치 스탠드 스터디플래너 스테들러 스티커 스티커북 스프링노트 슬라임 슬리퍼 식품 실바니안 심쿵펫 십자수 쌀알피규어 씰스티커 아동 아동노트 아동문구 아동수저 아동완구 아이러브 아크릴 애견 애니굿즈 애플존 앨범 양말 에어팟 에코백 여행 여행용 연인문답 오락실 오타마톤 온수팩 와와일공구 와펜 용지 우비 웹툰 위너스 이어폰 인솔 인형 인형소품 자동차블럭 자동차완구 자물쇠 자바라거치대 장우산 저금통 전자노트 점착메모 정리함 제브라 제작게임 지갑 지함 짱구 차량용 참류 추억의 카드 카드게임 카드지갑 카드케이스 카메라 캐릭터 캐릭터문구 캐릭터인형 캔디머신 컬렉션카드 케이블 케이스 케이팝 쿠모모 키덜트 키덜트키링 키링 키보드 키캡 키캡키링 타공판 타포린 탁상거울 탁상시계 탱글엔젤 텀블러 토미카 파버 파우치 파우치키링 파이롯트 파티 팔찌 패치 퍼글러 퍼즐 페인팅 펜텔 편지지 포맥스 포장지 포카 포켓몬 포켓몬카드 폰케이스 품수입 품스티커 프라임 프래그런스 플레잉 피규어 필통 하비굿즈 하비랜덤 한정 핫팩 핸드워시 핸드크림 향수 향수공병 허브리더기 헤드셋 헤드폰 헤어 헤어롤 헤어밴드 레인보우 탱글엔젤 헬로굿스마일 형태펜 홀더 홈플레잉 화일 화장소품 화장품 화투'.split(' ');
+const JAMO_C = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ', JAMO_V = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ', JAMO_T = ' ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ';
+const jamo = s => { let o = ''; for (const ch of s) { const c = ch.charCodeAt(0) - 0xAC00; if (c >= 0 && c < 11172) o += JAMO_C[Math.floor(c / 588)] + JAMO_V[Math.floor(c % 588 / 28)] + (c % 28 ? JAMO_T[c % 28] : ''); else o += ch.toLowerCase(); } return o; };
+const editDist = (a, b) => { const d = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { let p = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (a[i - 1] === b[j - 1] ? 0 : 1)); p = t; } } return d[b.length]; };
+const MD_PHRASES = '키링/참류 공병/렌케 금고/저금통 밴드/패치 와펜/뱃지 품/우비 뷰티/마사지 화투/플레잉 머그컵/술잔 제작게임/카드게임 추억의 게임/술게임 공병/렌케/구강 핸드크림/롬앤 브러쉬/에어롤 에어팟 케이스/애플존 파티/애견 메모수첩/스프링노트 디지털 케이블/멀티탭 캐릭터 인형/생잡인형 단우산/장우산'.split(' ').filter(x => x.includes('/'));
+function mdLexicon(extra = []) {
+  const m = new Map();
+  for (const w of [...MD_WORDS, ...extra]) { const k = String(w).replace(/[^가-힣A-Za-z]/g, ''); if (k.length >= 2) m.set(k.toLowerCase(), { w: k, j: jamo(k) }); }
+  const out = [...m.values()];
+  out.phrases = [...new Set([...MD_PHRASES, ...extra.filter(w => /^[가-힣A-Za-z]+\/[가-힣A-Za-z]+$/.test(w))])].map(p => { const [a, b] = p.split('/'); return { a, b, ja: jamo(a), jb: jamo(b) }; });
+  return out;
+}
+function fixMdWord(core, lex) {
+  if (core.length < 2 || !/[가-힣]/.test(core) || lex.some(x => x.w === core)) return core;
+  const jc = jamo(core); let best = null, bd = 99, tie = false;
+  for (const x of lex) {
+    if (Math.abs(x.w.length - core.length) > 1 || !/[가-힣]/.test(x.w)) continue;
+    const d = editDist(jc, x.j); if (d < bd) { bd = d; best = x; tie = false; } else if (d === bd && best && x.w !== best.w) tie = true;
+  }
+  const lim = best && (best.w.length !== core.length || core.length <= 3) ? 1 : Math.min(4, Math.max(1, Math.floor(Math.max(jc.length, best?.j.length || 0) * 0.3))); // 글자 수가 다르면 자모 하나 차이까지만
+  return best && !tie && bd <= lim ? best.w : core;
+}
+function fixMdLabel(text, lex) {
+  let t = String(text || '').replace(/[、。·•]/g, ' ').replace(/^[.,·\-]+/, '').replace(/(^|\s)(81|87|8T|B1|61|BI)(?=스피커|이어폰|마이크|헤드폰)/g, '$1BT').replace(/([가-힣0-9])[.,;:]+(?=$|\s)/g, '$1').replace(/\s+/g, ' ').trim().replace(/([가-힣])\s*[\]\|ㅣlI!](?=$|[\s\/,)])/g, '$11'); // 끝의 ] | ㅣ → 1
+  let toks = t.split(/(\s+|\/|,|:|\(|\))/);
+  toks = toks.map(tok => { const m = tok.match(/^([가-힣A-Za-z]+)(\d*)$/); return m ? fixMdWord(m[1], lex) + m[2] : tok; });
+  // 'A/B' 낱말 묶음: 한쪽이 똑같고 다른 쪽이 거의 같으면 자주 쓰는 묶음으로 (사용자: 키링/참류 → 키링/참으로 읽힘)
+  for (let k = 0; k + 2 < toks.length; k++) {
+    if (toks[k + 1] !== '/') continue;
+    const A = toks[k].match(/^([가-힣A-Za-z]+)(\d*)$/), B = toks[k + 2].match(/^([가-힣A-Za-z]+)(\d*)$/); if (!A || !B) continue;
+    const hit = (lex.phrases || []).find(p => (p.a === A[1] && p.b !== B[1] && editDist(jamo(B[1]), p.jb) <= 2 && p.b.startsWith(B[1].slice(0, 1))) || (p.b === B[1] && p.a !== A[1] && editDist(jamo(A[1]), p.ja) <= 2 && p.a.endsWith(A[1].slice(-1))));
+    if (hit) { toks[k] = hit.a + A[2]; toks[k + 2] = hit.b + B[2]; }
+  }
+  // 앞에 붙은 짧은 영어·숫자 부스러기(4 인형, XE 포장지) 빼기 — 자주 쓰는 낱말(ART, PEN, USB…)은 그대로
+  const known = w => lex.some(x => x.w.toLowerCase() === w.toLowerCase().replace(/[^a-z]/g, ''));
+  for (;;) {
+    const i = toks.findIndex(x => x.trim()), j = toks.findIndex((x, k) => k > i && x.trim());
+    if (i < 0 || j < 0 || !/^[A-Za-z0-9.?%;:]{1,4}$/.test(toks[i]) || !/[가-힣]/.test(toks[j]) || known(toks[i])) break;
+    toks = toks.slice(j);
+  }
+  return toks.join('').trim();
+}
+const OCR_SHAPES = 'path, polygon, polyline, rect, circle, ellipse';
+const TESS_BASE = 'lib/tess/';
+const loadScript = (url, name) => new Promise((ok, no) => {
+  if (window[name]) return ok(window[name]);
+  const sc = document.createElement('script'); sc.src = url; sc.onload = () => ok(window[name]); sc.onerror = () => no(new Error('글자 인식 도구를 불러오지 못했어요'));
+  document.head.append(sc);
+});
+function isColorFill(f) {
+  const m = String(f || '').match(/rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:[ ,/]+([\d.]+))?/); if (!m) return false;
+  if (m[4] !== undefined && +m[4] < 0.3) return false;
+  const c = [+m[1], +m[2], +m[3]]; return Math.max(...c) - Math.min(...c) > 60; // 채도 있는 색만 (검정·회색·흰색 빼고)
+}
+async function ocrOutlines(live, root, k, textLines, vh) {
+  const none = { lines: [], drop: new Set(), n: 0 };
+  const fsList = textLines.map(l => l.lh).filter(x => x > 0).sort((a, b) => a - b);
+  const fs = fsList.length ? fsList[fsList.length >> 1] : vh * 0.008; // 글자 크기 기준 = 색 글씨(매대명)의 가운데 크기
+  const pcs = [];
+  live.querySelectorAll(OCR_SHAPES).forEach(e => {
+    if (e.closest('defs, clipPath, mask, pattern, symbol, marker')) return;
+    const cs = getComputedStyle(e);
+    if (!isColorFill(cs.fill) || cs.display === 'none') return; // (visibility는 안 봄: 재는 칸이 visibility hidden이라 모두 hidden으로 나옴)
+    if (cs.stroke && cs.stroke !== 'none' && parseFloat(cs.strokeWidth) > 0 && cs.stroke !== cs.fill) return; // 테두리 있는 상자·매대는 글자 아님
+    const r = e.getBoundingClientRect(), x = (r.left - root.left) * k, y = (r.top - root.top) * k, w = r.width * k, hh = r.height * k;
+    if (!(w > 0 || hh > 0) || hh > fs * 1.3 || w > fs * 1.6) return;
+    pcs.push({ e, x, y, w, h: hh });
+  });
+  if (pcs.length < 4) return none;
+  // 가까운 조각끼리 묶기 (글자 크기의 0.35배 안)
+  const par = pcs.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i])), g = fs * 0.35;
+  const srt = pcs.map((_, i) => i).sort((a, b) => pcs[a].x - pcs[b].x);
+  for (let ai = 0; ai < srt.length; ai++) {
+    const a = pcs[srt[ai]];
+    for (let bi = ai + 1; bi < srt.length; bi++) {
+      const b = pcs[srt[bi]]; if (b.x > a.x + a.w + g) break;
+      if (b.y <= a.y + a.h + g && a.y <= b.y + b.h + g) par[find(srt[ai])] = find(srt[bi]);
+    }
+  }
+  const cl = new Map(); pcs.forEach((p, i) => { const r = find(i); if (!cl.has(r)) cl.set(r, []); cl.get(r).push(p); });
+  const box = ps => ({ x0: Math.min(...ps.map(p => p.x)), x1: Math.max(...ps.map(p => p.x + p.w)), y0: Math.min(...ps.map(p => p.y)), y1: Math.max(...ps.map(p => p.y + p.h)) });
+  const clusters = [...cl.values()].filter(ps => { if (ps.length < 4) return false; const b = box(ps); return b.x1 - b.x0 <= fs * 40 && b.y1 - b.y0 <= fs * 8 && b.x1 - b.x0 >= fs * 0.6; });
+  if (!clusters.length) return none;
+  toast(`윤곽선 매대명 ${clusters.length}곳 글자 읽는 중… (처음엔 1분쯤 걸려요)`);
+  const T = await loadScript(TESS_BASE + 'tesseract.min.js', 'Tesseract'), base = new URL(TESS_BASE, location.href).href;
+  const worker = await T.createWorker(['kor', 'eng'], 1, { workerPath: base + 'worker.min.js', corePath: base, langPath: base.replace(/\/$/, ''), gzip: true });
+  await worker.setParameters({ tessedit_pageseg_mode: '7' }); // 한 줄씩
+  const lex = mdLexicon([...(state.glossary || []).map(x => x.ko), ...textLines.flatMap(l => String(l.text || '').split(/[\s\/,()]+/))].filter(Boolean));
+  const out = [], drop = new Set(), NS = 'http://www.w3.org/2000/svg'; let skip = 0;
+  const el = (tag, at) => { const e = document.createElementNS(NS, tag); Object.entries(at).forEach(([a, v]) => e.setAttribute(a, v)); return e; };
+  try {
+    for (const ps of clusters) {
+      // 줄 나누기: 위아래 범위가 겹치는 조각끼리 한 줄
+      const rows = [];
+      ps.slice().sort((a, b) => a.y - b.y).forEach(p => {
+        const r = rows.find(r => { const o = Math.min(p.h, r.y1 - r.y0) * 0.3; return p.y < r.y1 - o && p.y + p.h > r.y0 + o; });
+        if (r) { r.ps.push(p); r.y0 = Math.min(r.y0, p.y); r.y1 = Math.max(r.y1, p.y + p.h); } else rows.push({ ps: [p], y0: p.y, y1: p.y + p.h });
+      });
+      const got = [];
+      for (const r of rows) {
+        const b = box(r.ps), rh = Math.max(b.y1 - b.y0, fs * 0.5), pad = rh * 0.5, vw = b.x1 - b.x0 + pad * 2, vhh = rh + pad * 2;
+        const S = 64 / rh, W = Math.ceil(vw * S), H = Math.ceil(vhh * S);
+        const mini = el('svg', { xmlns: NS, viewBox: `${b.x0 - pad} ${b.y0 - pad} ${vw} ${vhh}`, width: W, height: H });
+        mini.append(el('rect', { x: b.x0 - pad, y: b.y0 - pad, width: vw, height: vhh, fill: '#fff' }));
+        for (const p of r.ps) {
+          const m = p.e.getCTM(); if (!m) continue;
+          const gg = el('g', { transform: `matrix(${m.a} ${m.b} ${m.c} ${m.d} ${m.e} ${m.f})` });
+          const c = p.e.cloneNode(false); c.removeAttribute('class'); c.removeAttribute('transform'); c.setAttribute('style', 'fill:#000;stroke:none'); gg.append(c); mini.append(gg);
+        }
+        const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(mini)], { type: 'image/svg+xml' }));
+        let img;
+        try { img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; }); } catch { URL.revokeObjectURL(url); continue; }
+        const cv = document.createElement('canvas'); cv.width = W; cv.height = H; cv.getContext('2d').drawImage(img, 0, 0, W, H); URL.revokeObjectURL(url);
+        const { data } = await worker.recognize(cv);
+        const t = String(data.text || '').replace(/[|\\`~^_=“”"'‘’]/g, '').replace(/\s+/g, ' ').trim().replace(/([가-힣])\s+(?=[가-힣])/g, '$1');
+        if (!/[가-힣A-Za-z]/.test(t)) continue;
+        got.push({ text: fixMdLabel(t, lex), raw: t, x: b.x0, y: b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0, lh: rh, ocr: true });
+      }
+      if (!got.length) { skip++; continue; } // 글자가 안 읽힌 덩어리(그림·표시)는 그대로 둠
+      out.push(...got); ps.forEach(p => drop.add(p.e.getAttribute('data-oi')));
+    }
+  } finally { await worker.terminate().catch(() => { }); }
+  return { lines: out, drop, n: clusters.length - skip };
+}
+
 // 검은색(또는 아주 진한 회색) 글씨인지: Illustrator 검정 #231F20 등
 function isDarkFill(f) {
   const m = String(f || '').match(/rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)/); if (!m) return false;
@@ -4081,8 +4215,8 @@ function makeGroup(ls) {
   const texts = rows.map(r => r.parts.sort((a, b) => a.x - b.x).reduce((acc, p, i, arr) => !i ? p.text : acc + (p.x - (arr[i - 1].x + arr[i - 1].w) > p.lh * 0.25 ? ' ' : '') + p.text, ''));
   const x = Math.min(...ls.map(l => l.x)), y = Math.min(...ls.map(l => l.y));
   const fs = ls.map(l => l.lh).sort((a, b) => a - b)[Math.floor(ls.length / 2)];
-  const parts = ls.map(l => ({ text: l.text, x: +l.x.toFixed(2), y: +l.y.toFixed(2), w: +l.w.toFixed(2), h: +l.h.toFixed(2), lh: +(l.lh ?? l.h).toFixed(2) }));
-  return { ko: joinLabel(texts), lines: texts, parts, x: +x.toFixed(2), y: +y.toFixed(2), w: +(Math.max(...ls.map(l => l.x + l.w)) - x).toFixed(2), h: +(Math.max(...ls.map(l => l.y + l.h)) - y).toFixed(2), fs: +fs.toFixed(2) };
+  const parts = ls.map(l => ({ text: l.text, x: +l.x.toFixed(2), y: +l.y.toFixed(2), w: +l.w.toFixed(2), h: +l.h.toFixed(2), lh: +(l.lh ?? l.h).toFixed(2), ...(l.ocr ? { ocr: true } : {}) }));
+  return { ...(ls.some(l => l.ocr) ? { ocr: true } : {}), ko: joinLabel(texts), lines: texts, parts, x: +x.toFixed(2), y: +y.toFixed(2), w: +(Math.max(...ls.map(l => l.x + l.w)) - x).toFixed(2), h: +(Math.max(...ls.map(l => l.y + l.h)) - y).toFixed(2), fs: +fs.toFixed(2) };
 }
 // 줄 잇기: '/'로 끝나거나 시작하면 붙이고, 아니면 띄어쓰기
 const joinLabel = ts => ts.reduce((acc, t) => !acc ? t : (acc.endsWith('/') || t.startsWith('/') ? acc + t : acc + ' ' + t), '');
@@ -4111,6 +4245,8 @@ async function uploadDrawing(file) {
     await setDoc(doc(db, 'drawings', id), { ...dwStoreInfo(store), storeId: id, latestNo: no, latestExported: false, updatedAt: serverTimestamp(), updatedBy: me() }, { merge: true });
     dw.vId = vId;
     toast(`ver.${no} 올렸어요 · 매대명 ${an.groups.length}개 읽음${an.darkKept ? ` (검은 글씨 ${an.darkKept}개는 번역 안 하고 그대로 둠)` : ''}. 다 되면 '내보내기'를 눌러주세요`);
+    if (an.ocrN) alert(`윤곽선(모양)으로 된 매대명 ${an.ocrN}곳은 글자 인식으로 읽었어요. 틀린 글자가 있을 수 있어요.\n도면에서 주황 점선 칸을 하나씩 눌러 오른쪽 '고른 매대 이름 고치기'로 확인해 주세요.`);
+    else if (an.ocrErr) toast('윤곽선 매대명 글자 인식은 못 했어요: ' + an.ocrErr);
   } catch (e) { toast('올리기 실패: ' + e.message); }
 }
 $('#dw-export').onclick = async () => {
@@ -4205,7 +4341,7 @@ function drawingView(v, mode, { onPick, onPickMany, used, selId, picks, onLab, p
       wrap.append(el);
     } else if (only) { if (g.id === only) wrap.append(h('div', { class: 'dw-box fd-on' + fdBelow(g), style: `left:${pct(g.x, v.w)};top:${pct(g.y, v.h)};width:${pct(g.w, v.w)};height:${pct(g.h, v.h)}`, title: g.ko }));
     } else if (!plain) {
-      const el = h('div', { 'data-gid': g.id, class: 'dw-box' + (onPick ? ' pick' : '') + (used?.has(g.id) ? ' used' : '') + (g.id === selId || picks?.has(g.id) ? ' on' : ''),
+      const el = h('div', { 'data-gid': g.id, class: 'dw-box' + (onPick ? ' pick' : '') + (onPick && g.ocr ? ' ocr' : '') + (used?.has(g.id) ? ' used' : '') + (g.id === selId || picks?.has(g.id) ? ' on' : ''),
         style: `left:${pct(g.x, v.w)};top:${pct(g.y, v.h)};width:${pct(g.w, v.w)};height:${pct(g.h, v.h)}`, title: g.ko });
       if (onPick) el.onclick = () => onPick(g);
       wrap.append(el);
@@ -4269,7 +4405,7 @@ function renderDwStage() {
   }
   const en = dw.tab !== 'up' && !dw.showKo;
   const legend = dw.tab === 'up'
-    ? h('div', { class: 'dw-legend' }, `파란 칸 = 사이트가 읽은 매대명 ${v.groups?.length || 0}개. 파란 칸이 없는 글자는 윤곽선이 된 글자라 번역할 수 없어요.${canEdit('drawing') ? ' 칸을 누르거나 빈 곳을 끌어서 여러 칸을 고르고, 오른쪽에서 합치기(한 매대로)·나누기를 해요.' : ''}`,
+    ? h('div', { class: 'dw-legend' }, `파란 칸 = 사이트가 읽은 매대명 ${v.groups?.length || 0}개. 윤곽선(모양)으로 된 색 매대명은 올릴 때 글자 인식으로 읽어서 주황 점선 칸으로 보여요(틀릴 수 있으니 확인).${canEdit('drawing') ? ' 칸을 누르거나 빈 곳을 끌어서 여러 칸을 고르고, 오른쪽에서 합치기(한 매대로)·나누기를 해요.' : ''}`,
       !v.groups?.length ? h('span', { class: 'warn' }, ' 글자를 하나도 못 읽었어요!') : null,
       canEdit('drawing') && HAS_TOUCH ? h('button', { class: 'btn small dw-multi' + (dw.multiPick ? ' primary' : ''), type: 'button', onclick: () => { dw.multiPick = !dw.multiPick; renderDwStage(); } },
         dw.multiPick ? '☑ 여러 칸 고르는 중 (끄기)' : '☐ 여러 칸 고르기') : null)
@@ -4808,6 +4944,13 @@ function groupEditor(v) {
     save([...groups.filter(x => !picks.has(x.id)), one], `${sel.length}개를 '${one.ko}'로 합쳤어요`);
   };
   const g1 = sel.length === 1 ? sel[0] : null;
+  // 고른 매대 이름 고치기 (Korea-Store-Prep와 같음 · 글자 인식으로 읽은 윤곽선 매대명이 틀렸을 때)
+  const nameInp = g1 ? h('input', { class: 'se-input', value: g1.ko || '' }) : null;
+  const rename = () => {
+    const t = nameInp.value.trim(); if (!t || t === g1.ko) return;
+    save(groups.map(x => x.id === g1.id ? { ...x, ko: t, lines: [t], parts: (x.parts || []).length === 1 ? [{ ...x.parts[0], text: t }] : x.parts } : x), `'${g1.ko}' → '${t}'로 고쳤어요`);
+  };
+  nameInp?.addEventListener('keydown', e => { if (e.key === 'Enter') rename(); });
   return h('section', { class: 'se-sec' }, h('h4', {}, '매대명 묶음 고치기'),
     h('p', { class: 'se-help' }, '도면에서 파란 칸을 누르거나, 빈 곳을 끌어 네모로 여러 칸을 한 번에 고르세요. 한 매대인 글자들을 골라 [합치기]하면 한 묶음(매대 하나)이 되고, POG에는 \'글자1/글자2\'처럼 /로 이어져 들어가요. 한 칸에 여러 매대가 들어갔으면 [나누기].'),
     sel.length ? h('div', { class: 'dw-glist' }, ...sel.map(g => h('div', { class: 'dw-gi on', onclick: () => togglePick(g.id) }, h('span', { class: 'ko' }, g.ko), h('span', { class: 'en' }, '×')))) : null,
@@ -4815,7 +4958,9 @@ function groupEditor(v) {
       h('button', { class: 'btn small', disabled: !(g1 && (g1.parts?.length || 0) > 1), onclick: split }, '나누기'),
       h('button', { class: 'btn small', disabled: sel.length < 2, onclick: merge }, sel.length >= 2 ? `${sel.length}개 합치기` : '합치기'),
       sel.length ? h('button', { class: 'btn small ghost', onclick: () => { dw.picks = new Set(); paintPicks(); renderDwSide(); } }, '고른 것 지우기') : null),
-    g1 && !g1.parts ? h('div', { class: 'tr-why' }, '예전에 올린 도면이라 나눌 수 없어요. 다시 올리면 돼요.') : null);
+    g1 && !g1.parts ? h('div', { class: 'tr-why' }, '예전에 올린 도면이라 나눌 수 없어요. 다시 올리면 돼요.') : null,
+    g1 ? h('div', {}, h('label', { class: 'se-lab' }, '고른 매대 이름 고치기'), h('div', { class: 'se-btns' }, nameInp, h('button', { class: 'btn small', onclick: rename }, '고치기'))) : null,
+    groups.some(g => g.ocr) ? h('p', { class: 'se-help' }, '주황 점선 칸 = 윤곽선(모양)으로 된 매대명을 글자 인식으로 읽은 것이에요. 틀린 글자가 있을 수 있으니 칸을 하나 골라 이름을 확인하세요.') : null);
 }
 $('#dw-side').addEventListener('focusout', () => setTimeout(() => renderDwSide(), 80));
 
