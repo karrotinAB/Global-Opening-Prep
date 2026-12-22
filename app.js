@@ -3668,12 +3668,75 @@ function renderTrSide(force) {
 $('#tr-side').addEventListener('focusout', () => setTimeout(() => { if (tr.dirty) renderTrSide(); }, 60));
 
 // 사전에 추가: 넣기 전에 비슷한 단어를 보여줘서 이미 있는 말을 또 만들지 않게
+// 번역을 한글과 같은 자리끼리 맞춤: '미니가방/토트백' + 'Mini Bags/Tote Bags' → 미니가방=Mini Bags (사용자: 사전 창에서 다 다시 써야 했음)
+function glAlign(ko, val, words) {
+  const sp = s => String(s || '').split(/\s*(?:\/|,|·|\n|×|\(|\))\s*/).map(x => x.trim()).filter(Boolean);
+  const K = sp(ko), V = sp(val), map = {};
+  if (K.length === V.length) K.forEach((k, i) => {
+    map[norm(k)] = V[i];
+    const kw = k.split(/\s+/), vw = V[i].split(/\s+/);
+    if (kw.length > 1 && kw.length === vw.length) kw.forEach((w, j) => { map[norm(w)] ||= vw[j]; });
+  });
+  return words.map(w => map[norm(w)] || '');
+}
+// 사전에 저장 (같은 분류에 같은 한국어가 있으면 그 언어 번역만 채움)
+async function glSaveEntries(list, lang) {
+  let n = 0;
+  for (const { ko, cat, v } of list) {
+    if (!v) continue;
+    const ex = state.glossary.find(g => g.cat === cat && norm(g.ko) === norm(ko));
+    if (ex) {
+      if (lang === 'English') await updateDoc(doc(db, 'glossary', ex.id), { en: v, updatedAt: serverTimestamp(), updatedBy: me() });
+      else await updateDoc(doc(db, 'glossary', ex.id), new FieldPath('tr', lang), v, 'updatedAt', serverTimestamp(), 'updatedBy', me());
+      glLog(ex, 'edit', [{ f: lang === 'English' ? 'en' : 'tr.' + lang, from: trOf(ex, lang), to: v }]);
+    } else {
+      const data = { cat, ko, en: lang === 'English' ? v : '', createdAt: serverTimestamp(), createdBy: me() };
+      if (lang !== 'English') data.tr = { [lang]: v };
+      const ref = await addDoc(collection(db, 'glossary'), data);
+      glLog({ id: ref.id, cat, ko }, 'add', [{ f: lang === 'English' ? 'en' : 'tr.' + lang, from: '', to: v }]);
+    }
+    n++;
+  }
+  return n;
+}
+// 도면 번역: 직접 넣은 번역 중 사전에 없는 말 (같은 말은 한 번만)
+function dwGlossaryEntries(states) {
+  const out = new Map();
+  for (const [g, s0] of states) {
+    if (!s0.a.missing.length || !(s0.m.text || s0.same)) continue;
+    const val = s0.m.text || s0.prev, guess = s0.a.missing.length === 1 && norm(s0.a.missing[0]) === norm(g.ko) ? [val] : glAlign(g.ko, val, s0.a.missing);
+    s0.a.missing.forEach((w, i) => { const k = norm(w), cur = out.get(k); if (!cur) out.set(k, { ko: w.trim(), v: guess[i], from: g.ko, val }); else if (!cur.v && guess[i]) cur.v = guess[i]; });
+  }
+  return [...out.values()];
+}
+function dwGlossaryBatch(states) {
+  const list = dwGlossaryEntries(states), lang = dw.lang; if (!list.length) return;
+  const rows = list.map(en => {
+    const chk = h('input', { type: 'checkbox', checked: true });
+    const inp = h('input', { class: 'tr-in', placeholder: `${lang} 번역` }); inp.value = en.v || '';
+    const cat = h('select', { class: 'nb-sel' }, ...CATS.map(c => h('option', { value: c }, c))); cat.value = '카테고리';
+    const sim = similarWords(en.ko).map(({ g }) => trOf(g, lang)).find(Boolean);
+    if (!inp.value && sim) inp.value = sim;
+    Object.assign(en, { chk, inp, cat });
+    return h('div', { class: 'ag-top', style: 'margin:6px 0' }, chk, h('b', { style: 'min-width:90px' }, en.ko), cat, inp,
+      h('span', { class: 'mut', style: 'font-size:11px' }, `← ${en.from} = ${en.val}`));
+  });
+  const add = h('button', { class: 'btn primary' }, '고른 것 사전에 넣기');
+  const close = modal(h('div', {}, h('h3', {}, `사전에 없는 말 ${list.length}개`),
+    h('p', { class: 'mut' }, '넣은 번역에서 낱말마다 번역을 찾아 미리 채웠어요. 틀린 것만 고치고, 넣지 않을 것은 체크를 빼세요.'),
+    ...rows, h('div', { class: 'modal-act' }, h('button', { class: 'btn', onclick: () => close() }, '닫기'), add)), { wide: true });
+  add.onclick = async () => {
+    add.disabled = true;
+    try { const n = await glSaveEntries(list.filter(e => e.chk.checked).map(e => ({ ko: e.ko, cat: e.cat.value, v: e.inp.value.trim() })), lang); toast(n ? `사전에 ${n}개 저장했어요` : '저장할 번역이 없어요'); close(); renderDw(); }
+    catch (e) { toast('저장 실패: ' + e.message); add.disabled = false; }
+  };
+}
 function askGlossary(sec, r, value, opts = {}) {
   const lang = opts.lang || tr.lang, st = opts.st || rowState(sec, r);
   const use = opts.onUse || (v => saveTr(sec.id, r.key, v)), after = opts.after || (() => renderTr(true));
   const entries = r.dict || !st.a.missing.length || (st.a.missing.length === 1 && norm(st.a.missing[0]) === norm(r.ko))
     ? [{ ko: r.ko.trim(), cat: r.dict || r.addCat || '카테고리', val: value }]
-    : st.a.missing.map(w => ({ ko: w, cat: r.addCat || '카테고리', val: '' }));
+    : (g => st.a.missing.map((w, i) => ({ ko: w, cat: r.addCat || '카테고리', val: g[i] })))(glAlign(r.ko, value, st.a.missing));
   const blocks = entries.map(en => {
     const inp = h('input', { class: 'tr-in', placeholder: `${lang} 번역` }); inp.value = en.val || '';
     const cat = h('select', { class: 'nb-sel' }, ...CATS.map(c => h('option', { value: c }, c))); cat.value = en.cat;
@@ -3697,22 +3760,7 @@ function askGlossary(sec, r, value, opts = {}) {
   add.onclick = async () => {
     add.disabled = true;
     try {
-      let n = 0;
-      for (const en of entries) {
-        const v = en.inp.value.trim(), cat = en.sel.value; if (!v) continue;
-        const ex = state.glossary.find(g => g.cat === cat && norm(g.ko) === norm(en.ko));
-        if (ex) { // 같은 분류에 이미 있으면 이 언어 번역만 채움
-          if (lang === 'English') await updateDoc(doc(db, 'glossary', ex.id), { en: v, updatedAt: serverTimestamp(), updatedBy: me() });
-          else await updateDoc(doc(db, 'glossary', ex.id), new FieldPath('tr', lang), v, 'updatedAt', serverTimestamp(), 'updatedBy', me());
-          glLog(ex, 'edit', [{ f: lang === 'English' ? 'en' : 'tr.' + lang, from: trOf(ex, lang), to: v }]);
-        } else {
-          const data = { cat, ko: en.ko, en: lang === 'English' ? v : '', createdAt: serverTimestamp(), createdBy: me() };
-          if (lang !== 'English') data.tr = { [lang]: v };
-          const ref = await addDoc(collection(db, 'glossary'), data);
-          glLog({ id: ref.id, cat, ko: en.ko }, 'add', [{ f: lang === 'English' ? 'en' : 'tr.' + lang, from: '', to: v }]);
-        }
-        n++;
-      }
+      const n = await glSaveEntries(entries.map(en => ({ ko: en.ko, cat: en.sel.value, v: en.inp.value.trim() })), lang);
       if (single && entries[0].inp.value.trim()) use(entries[0].inp.value.trim());
       toast(n ? `사전에 ${n}개 저장했어요` : '저장할 번역이 없어요');
       close();
@@ -3899,17 +3947,24 @@ function openDw(id) {
 function subDwTr() {
   dw.unsubTr?.();
   if (dw.tab === 'up' || !dw.id) return;
-  const id = dw.id, lang = dw.lang;
+  const id = dw.id, lang = dw.lang; dw.trLoaded = false;
   dw.unsubTr = onSnapshot(doc(db, 'drawings', id, 'translations', lang), d => {
     if (dw.id !== id || dw.lang !== lang) return;
     const data = d.exists() ? d.data() : {};
+    const sigOf = t => stableStr(isStaff() ? (t?.v || {}) : { v: t?.v || {}, pub: t?.pub || {} });
+    const before = sigOf(dw.tr);
     dw.tr = { ...data, v: { ...(data.v || {}) } };
     for (const [k, v] of Object.entries(dw.local || {})) if (pendingKey(k)) { const [, , , vid, gid] = k.split('|'); ((dw.tr.v[vid] ||= {})[gid] ||= {}); Object.assign(dw.tr.v[vid][gid], v); }
+    // 내가 방금 저장한 것이 돌아온 것(화면은 이미 그대로)이면 다시 그리지 않음 (사용자: 글자를 옮기면 렉이 걸림)
+    if (dw.trLoaded && sigOf(dw.tr) === before) return;
+    dw.trLoaded = true;
     renderDw();
   }, () => { });
   dw.unsubs.push(() => dw.unsubTr?.());
 }
 const curVersion = () => dw.versions.find(v => v.id === dw.vId);
+// 키 순서와 상관없이 같은 값이면 같은 글자
+function stableStr(o) { return JSON.stringify(o, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(key => [key, x[key]])) : x); }
 function pickDefaultVersion() {
   if (dw.vId && dw.versions.some(v => v.id === dw.vId)) return;
   const exported = dw.versions.filter(v => v.exported);
@@ -4009,10 +4064,12 @@ async function analyzeSvg(text) {
   live.querySelectorAll('text').forEach((t, ti) => {
     leaves(t).forEach((el, li) => {
       if (!el.textContent.trim()) return;
-      if (isDarkFill(getComputedStyle(el).fill)) { dark.add(ti + ':' + li); return; }
+      const fill = getComputedStyle(el).fill;
+      if (isDarkFill(fill)) { dark.add(ti + ':' + li); return; }
+      const col = cssHex(fill);
       for (const c of charRuns(el)) {
         const w = c.w * k, hh = c.h * k;
-        lines.push({ text: c.text, x: (c.x - root.left) * k, y: (c.y - root.top) * k, w, h: hh, lh: c.text.length > 1 && hh > w * 1.5 ? w : hh }); // lh = 글자 굵기 (세로 글씨면 폭)
+        lines.push({ text: c.text, x: (c.x - root.left) * k, y: (c.y - root.top) * k, w, h: hh, lh: c.text.length > 1 && hh > w * 1.5 ? w : hh, ...(col ? { c: col } : {}) }); // lh = 글자 굵기 (세로 글씨면 폭), c = 글자 색
       }
     });
   });
@@ -4099,7 +4156,7 @@ async function ocrOutlines(live, root, k, textLines, vh) {
     if (cs.stroke && cs.stroke !== 'none' && parseFloat(cs.strokeWidth) > 0 && cs.stroke !== cs.fill) return; // 테두리 있는 상자·매대는 글자 아님
     const r = e.getBoundingClientRect(), x = (r.left - root.left) * k, y = (r.top - root.top) * k, w = r.width * k, hh = r.height * k;
     if (!(w > 0 || hh > 0) || hh > fs * 1.3 || w > fs * 1.6) return;
-    pcs.push({ e, x, y, w, h: hh });
+    pcs.push({ e, x, y, w, h: hh, c: cssHex(cs.fill) });
   });
   if (pcs.length < 4) return none;
   // 가까운 조각끼리 묶기 (글자 크기의 0.35배 안)
@@ -4149,7 +4206,7 @@ async function ocrOutlines(live, root, k, textLines, vh) {
         const { data } = await worker.recognize(cv);
         const t = String(data.text || '').replace(/[|\\`~^_=“”"'‘’]/g, '').replace(/\s+/g, ' ').trim().replace(/([가-힣])\s+(?=[가-힣])/g, '$1');
         if (!/[가-힣A-Za-z]/.test(t)) continue;
-        got.push({ text: fixMdLabel(t, lex), raw: t, x: b.x0, y: b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0, lh: rh, ocr: true });
+        got.push({ text: fixMdLabel(t, lex), raw: t, x: b.x0, y: b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0, lh: rh, ocr: true, ...(topColor(r.ps.map(p => p.c)) ? { c: topColor(r.ps.map(p => p.c)) } : {}) });
       }
       if (!got.length) { skip++; continue; } // 글자가 안 읽힌 덩어리(그림·표시)는 그대로 둠
       out.push(...got); ps.forEach(p => drop.add(p.e.getAttribute('data-oi')));
@@ -4208,6 +4265,42 @@ function groupLines(lines) {
   return groups.map((g, i) => ({ id: 'g' + i, ...g }));
 }
 // 글자 조각들 → 매대명 묶음 하나 (parts = 나누기·합치기용 조각)
+// 'rgb(214, 21, 24)' → '#d61518'
+function cssHex(c) { const m = String(c || '').match(/rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)(?:[ ,/]+([\d.]+))?/); if (m) return m[4] !== undefined && +m[4] === 0 ? '' : '#' + [m[1], m[2], m[3]].map(x => (+x).toString(16).padStart(2, '0')).join(''); return /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : ''; }
+const topColor = cs => { const n = {}; let best = '', bn = 0; for (const c of cs) if (c && (n[c] = (n[c] || 0) + 1) > bn) { bn = n[c]; best = c; } return best; };
+// 예전에 올린 도면(글자 색을 안 남김): 원본 SVG를 한 번 읽어 매대명 칸마다 한글 글자 색을 찾음 (저장 안 함, 화면에서만)
+const DW_RED = '#d61518';
+async function dwGuessColors(v) {
+  const key = v.id + '|' + (v.url || ''); dw.colorCache ||= {};
+  if (dw.colorCache[key]) return dw.colorCache[key];
+  const p = (async () => {
+    const out = {};
+    if (!v.url || !(v.groups || []).some(g => !g.color)) return out;
+    try {
+      const text = await (await fetch(v.url)).text();
+      const xml = new DOMParser().parseFromString(text, 'image/svg+xml'), svg = xml.documentElement;
+      if (svg.nodeName.toLowerCase() !== 'svg') return out;
+      svg.querySelectorAll('script, foreignObject, iframe').forEach(e => e.remove());
+      const host = h('div', { style: 'position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none' });
+      const live = document.importNode(svg, true); live.setAttribute('width', v.w); live.setAttribute('height', v.h);
+      host.append(live); document.body.append(host);
+      const root = live.getBoundingClientRect(), k = v.w / (root.width || v.w), runs = [];
+      live.querySelectorAll('text').forEach(t => { const ps = [...t.querySelectorAll('tspan')].filter(x => !x.querySelector('tspan')); for (const el of ps.length ? ps : [t]) {
+        if (!el.textContent.trim()) continue; const c = cssHex(getComputedStyle(el).fill); if (!c) continue;
+        const r = el.getBoundingClientRect(); runs.push({ x: (r.left - root.left + r.width / 2) * k, y: (r.top - root.top + r.height / 2) * k, c }); } });
+      host.remove();
+      for (const g of v.groups || []) { if (g.color) continue; const pad = (g.fs || 4) * 0.5;
+        const c = topColor(runs.filter(r => r.x >= g.x - pad && r.x <= g.x + g.w + pad && r.y >= g.y - pad && r.y <= g.y + g.h + pad).map(r => r.c));
+        if (c) out[g.id] = c; }
+    } catch (e) { console.warn('도면 글자 색을 못 읽었어요', e); }
+    return out;
+  })();
+  dw.colorCache[key] = p;
+  p.then(r => { p.res = r; if (Object.keys(r).length && dw.vId === v.id && dw.tab !== 'up') renderDwStage(); });
+  return p;
+}
+// 번역 글자 색: 직접 고른 색 → 한글 도면 글자 색 → 빨강
+function dwLabColor(g, m, v) { return m?.c || g.color || dw.colorCache?.[v.id + '|' + (v.url || '')]?.res?.[g.id] || DW_RED; }
 function makeGroup(ls) {
   ls.sort((a, b) => a.y - b.y || a.x - b.x);
   const rows = [];
@@ -4215,8 +4308,9 @@ function makeGroup(ls) {
   const texts = rows.map(r => r.parts.sort((a, b) => a.x - b.x).reduce((acc, p, i, arr) => !i ? p.text : acc + (p.x - (arr[i - 1].x + arr[i - 1].w) > p.lh * 0.25 ? ' ' : '') + p.text, ''));
   const x = Math.min(...ls.map(l => l.x)), y = Math.min(...ls.map(l => l.y));
   const fs = ls.map(l => l.lh).sort((a, b) => a - b)[Math.floor(ls.length / 2)];
-  const parts = ls.map(l => ({ text: l.text, x: +l.x.toFixed(2), y: +l.y.toFixed(2), w: +l.w.toFixed(2), h: +l.h.toFixed(2), lh: +(l.lh ?? l.h).toFixed(2), ...(l.ocr ? { ocr: true } : {}) }));
-  return { ...(ls.some(l => l.ocr) ? { ocr: true } : {}), ko: joinLabel(texts), lines: texts, parts, x: +x.toFixed(2), y: +y.toFixed(2), w: +(Math.max(...ls.map(l => l.x + l.w)) - x).toFixed(2), h: +(Math.max(...ls.map(l => l.y + l.h)) - y).toFixed(2), fs: +fs.toFixed(2) };
+  const parts = ls.map(l => ({ text: l.text, x: +l.x.toFixed(2), y: +l.y.toFixed(2), w: +l.w.toFixed(2), h: +l.h.toFixed(2), lh: +(l.lh ?? l.h).toFixed(2), ...(l.ocr ? { ocr: true } : {}), ...(l.c ? { c: l.c } : {}) }));
+  const color = topColor(ls.map(l => l.c));
+  return { ...(ls.some(l => l.ocr) ? { ocr: true } : {}), ...(color ? { color } : {}), ko: joinLabel(texts), lines: texts, parts, x: +x.toFixed(2), y: +y.toFixed(2), w: +(Math.max(...ls.map(l => l.x + l.w)) - x).toFixed(2), h: +(Math.max(...ls.map(l => l.y + l.h)) - y).toFixed(2), fs: +fs.toFixed(2) };
 }
 // 줄 잇기: '/'로 끝나거나 시작하면 붙이고, 아니면 띄어쓰기
 const joinLabel = ts => ts.reduce((acc, t) => !acc ? t : (acc.endsWith('/') || t.startsWith('/') ? acc + t : acc + ' ' + t), '');
@@ -4285,15 +4379,17 @@ async function starVersion(v) {
 function dwRowState(g, vId = dw.vId, trDoc = dw.tr, lang = dw.lang) {
   const m0 = trDoc?.v?.[vId]?.[g.id] || {};
   const m = m0.ko && norm(m0.ko) !== norm(g.ko) ? {} : m0; // 나누기·합치기로 글자가 바뀌었으면 예전 번역은 안 씀
-  let prev = '';
-  if (!m.text) for (const [vid, map] of Object.entries(trDoc?.v || {})) { if (vid === vId) continue; const hit = Object.values(map || {}).find(x => x?.text && norm(x.ko) === norm(g.ko)); if (hit) { prev = hit.text; break; } }
+  let prev = '', same = false;
+  // 같은 버전에 같은 한글 매대가 여럿이면 하나만 번역해도 모두 같이 (사용자: 겹친 매대를 다 다시 써야 했음)
+  if (!m.text) { const hit = Object.entries(trDoc?.v?.[vId] || {}).find(([gid, x]) => gid !== g.id && x?.text && x.ko && norm(x.ko) === norm(g.ko)); if (hit) { prev = hit[1].text; same = true; } }
+  if (!m.text && !prev) for (const [vid, map] of Object.entries(trDoc?.v || {})) { if (vid === vId) continue; const hit = Object.values(map || {}).find(x => x?.text && norm(x.ko) === norm(g.ko)); if (hit) { prev = hit.text; break; } }
   const a = autoTranslate(g.ko, lang, ['카테고리']);
   if (!isStaff()) { // 바이어: 사전을 못 읽으니 글사부 화면에서 저장해 둔 최종 번역(pub)을 씀
     const value = m.text || prev || trDoc?.pub?.[vId]?.[g.id] || '';
     return { m, prev, a, value, show: value || g.ko, need: false, status: value ? 'saved' : 'missing' };
   }
   const value = m.text || prev || (a.missing.length ? '' : a.text);
-  return { m, prev, a, value, show: value || a.text, need: !m.text && !prev && a.missing.length > 0, status: m.text ? 'saved' : prev ? 'prev' : a.missing.length ? 'missing' : 'auto' };
+  return { m, prev, same, a, value, show: value || a.text, need: !m.text && !prev && a.missing.length > 0, status: m.text ? 'saved' : prev ? 'prev' : a.missing.length ? 'missing' : 'auto' };
 }
 // POG 헤더용: 도면 매대 영문 (저장된 번역 없으면 사전 자동이 완전할 때만)
 function dwEnglish(ref, lang) {
@@ -4331,13 +4427,16 @@ function drawingView(v, mode, { onPick, onPickMany, used, selId, picks, onLab, p
   if (only) outer.classList.add('fd-only');
   for (const g of v.groups || []) {
     if (mode === 'en') {
+      if (!g.color && v.url && !dw.colorCache?.[v.id + '|' + v.url]) dwGuessColors(v);
       const s0 = ctx ? dwRowState(g, ctx.vId, ctx.trDoc, ctx.lang) : dwRowState(g), m = s0.m, sc = m.sc || 1;
       const look = dw.tab === 'on' || !onLab; // 보기만 (온라인 도면·PDF): 점선·끌기 없음
       const el = h('div', { class: 'dw-lab' + (s0.need && !look ? ' need' : '') + ((g.id === selId || dw.msel?.has(g.id)) && !look ? ' on' : '') + (!look && canEdit('drawing-trans') ? ' edit' : ''),
-        style: `left:${pct(g.x + g.w / 2 + (m.dx || 0), v.w)};top:${pct(g.y + (m.dy || 0), v.h)};width:${pct(g.w * (m.wd || 1), v.w)};font-size:${(g.fs * 0.82 * sc / v.w * 100).toFixed(4)}cqw` },
+        style: `left:${pct(g.x + g.w / 2 + (m.dx || 0), v.w)};top:${pct(g.y + (m.dy || 0), v.h)};width:${pct(g.w * (m.wd || 1), v.w)};font-size:${(g.fs * 0.82 * sc / v.w * 100).toFixed(4)}cqw;--lc:${dwLabColor(g, m, v)}` },
         (s0.show || g.ko).replace(/ ?\/ ?/g, '/'));
       el.title = g.ko; el.dataset.gid = g.id;
       if (!look) el.addEventListener('pointerdown', e => dragLabel(e, g, wrap, v));
+      // 칸 폭 손잡이: 고른 글자 오른쪽 끝 주황 막대를 끌면 폭이 바뀜 (사용자: 칸 폭 조정이 어려움)
+      if (!look && canEdit('drawing-trans')) { const hd = h('span', { class: 'dw-wdh', title: '끌어서 칸 폭 바꾸기' }); hd.addEventListener('pointerdown', e => dragWidth(e, g, wrap, v)); el.append(hd); }
       wrap.append(el);
     } else if (only) { if (g.id === only) wrap.append(h('div', { class: 'dw-box fd-on' + fdBelow(g), style: `left:${pct(g.x, v.w)};top:${pct(g.y, v.h)};width:${pct(g.w, v.w)};height:${pct(g.h, v.h)}`, title: g.ko }));
     } else if (!plain) {
@@ -4379,6 +4478,63 @@ function drawingView(v, mode, { onPick, onPickMany, used, selId, picks, onLab, p
     wrap.append(h('div', { class: 'dw-box fd-on dw-find', style: `left:${pct(g.x, v.w)};top:${pct(g.y, v.h)};width:${pct(g.w, v.w)};height:${pct(g.h, v.h)}`, title: g.ko }));
   return outer;
 }
+const labEl = gid => document.querySelector(`#dw-stage .dw-lab[data-gid="${CSS.escape(gid)}"]`);
+// 다시 그리지 않고 글자 하나만 고침 (빠르게)
+function refreshLab(g, v = curVersion()) {
+  const el = labEl(g.id); if (!el || !v) return; const s0 = dwRowState(g);
+  if (el.firstChild?.nodeType === 3) el.firstChild.nodeValue = (s0.show || g.ko).replace(/ ?\/ ?/g, '/');
+  el.style.width = `${(g.w * (s0.m.wd || 1) / v.w * 100).toFixed(3)}%`;
+  el.classList.toggle('need', s0.need);
+}
+// 같은 한글 매대도 같이 (같은 버전 같은 이름은 번역을 같이 씀)
+function refreshSameKo(g, v = curVersion()) { for (const x of v?.groups || []) if (norm(x.ko) === norm(g.ko)) refreshLab(x, v); }
+const clampWd = x => Math.min(5, Math.max(0.3, Math.round(x * 20) / 20));
+function setWd(ids, wdOf, label) {
+  const v = curVersion(), gs = (v?.groups || []).filter(x => ids.includes(x.id)); if (!gs.length) return;
+  dwBatch(label || `칸 폭 ${gs.length}개`, () => gs.forEach(x => saveDwTr(x.id, { wd: clampWd(wdOf(dwRowState(x).m.wd || 1, x)) })));
+  gs.forEach(x => refreshLab(x, v));
+}
+function dragWidth(e, g, wrap, v) {
+  if (e.button > 0) return;
+  e.stopPropagation(); e.preventDefault(); e.dwHandled = true;
+  const ids = dw.msel?.size > 1 && dw.msel.has(g.id) ? [...dw.msel] : [g.id];
+  if (!ids.includes(dw.sel) || ids.length === 1) { if (ids.length === 1) { dw.msel = new Set(); dw.sel = g.id; paintDwSel(wrap); } }
+  const gs = (v.groups || []).filter(x => ids.includes(x.id)), wd0 = new Map(gs.map(x => [x.id, dwRowState(x).m.wd || 1]));
+  const k = v.w / wrap.clientWidth / ZM(), sx = e.clientX, w0 = g.w * wd0.get(g.id), pid = e.pointerId;
+  let f = 1;
+  const mv = ev => { if (ev.pointerId !== pid) return; f = Math.max(0.1, (w0 + 2 * (ev.clientX - sx) * k) / w0);
+    for (const x of gs) { const el = labEl(x.id); if (el) el.style.width = `${(x.w * clampWd(wd0.get(x.id) * f) / v.w * 100).toFixed(3)}%`; } };
+  const up = ev => { if (ev.pointerId !== pid) return; window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+    dw.noClear = Date.now() + 400;
+    if (f !== 1) { setWd(ids, (_, x) => wd0.get(x.id) * f, `칸 폭 ${ids.length}개`); renderDwSide(); } };
+  window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+}
+// 글자 색 (선택한 글자 모두): 원래 색(한글 도면과 같음) + 몇 가지 + 직접 고르기
+const DW_COLORS = ['#d61518', '#000000', '#1d6fd8', '#0a8a43', '#e67e00', '#7b3fb5', '#ffffff'];
+function colorControl(ids, ed) {
+  const v = curVersion(), gs = (v?.groups || []).filter(x => ids.includes(x.id));
+  const cur = gs.map(x => dwRowState(x).m.c || ''), one = cur.every(c => c === cur[0]) ? cur[0] : null;
+  const set = c => { dwBatch(`글자 색 ${gs.length}개`, () => gs.forEach(x => saveDwTr(x.id, { c }))); gs.forEach(x => { const el = labEl(x.id); if (el) el.style.setProperty('--lc', dwLabColor(x, { c }, v)); }); renderDwSide(); };
+  const orig = gs.length === 1 ? dwLabColor(gs[0], {}, v) : (topColor(gs.map(x => dwLabColor(x, {}, v))) || DW_RED);
+  const sw = (c, label, val) => h('button', { class: 'dw-sw' + ((one ?? '#') === val ? ' on' : ''), type: 'button', disabled: !ed, title: label, style: `--sw:${c}`, onclick: () => set(val) }, val === '' ? '원래' : '');
+  const pick = h('input', { type: 'color', class: 'dw-swp', disabled: !ed, title: '직접 고르기', value: /^#[0-9a-f]{6}$/i.test(one || '') ? one : orig });
+  pick.onchange = () => set(pick.value);
+  return h('div', { class: 'se-btns dw-colors' }, h('span', { class: 'nb-l' }, '글자 색'),
+    sw(orig, '원래 색 (한글 도면과 같음)', ''), ...DW_COLORS.map(c => sw(c, c, c)), pick);
+}
+// 칸 폭 조절: − [막대] ＋ (선택한 글자 모두)
+function wdControl(ids, ed) {
+  const v = curVersion(), gs = (v?.groups || []).filter(x => ids.includes(x.id));
+  const vals = gs.map(x => dwRowState(x).m.wd || 1), same = vals.every(x => x === vals[0]);
+  const out = h('span', { class: 'mut dw-wdv' }, same ? Math.round(vals[0] * 100) + '%' : '섞임');
+  const rg = h('input', { type: 'range', min: 30, max: 400, step: 5, value: Math.round((same ? vals[0] : 1) * 100), disabled: !ed, class: 'dw-wdr' });
+  rg.oninput = () => { out.textContent = rg.value + '%'; for (const x of gs) { const el = labEl(x.id); if (el) el.style.width = `${(x.w * rg.value / 100 / v.w * 100).toFixed(3)}%`; } };
+  rg.onchange = () => setWd(ids, () => rg.value / 100);
+  const step = d => () => { setWd(ids, w => w + d); const nv = dwRowState(gs[0]).m.wd || 1; rg.value = Math.round(nv * 100); out.textContent = (gs.every(x => (dwRowState(x).m.wd || 1) === nv) ? Math.round(nv * 100) + '%' : '섞임'); };
+  return h('div', { class: 'se-btns dw-wdc' }, h('span', { class: 'nb-l' }, '칸 폭'),
+    h('button', { class: 'btn small', type: 'button', disabled: !ed, title: '좁게', onclick: step(-0.1) }, '－'), rg,
+    h('button', { class: 'btn small', type: 'button', disabled: !ed, title: '넓게', onclick: step(0.1) }, '＋'), out);
+}
 function dragLabel(e, g, wrap, v) {
   const el0 = e.currentTarget, pick = () => { if (!dw.msel?.has(g.id)) dw.msel = new Set(); dw.sel = g.id; renderDwSide(); paintDwSel(wrap); };
   // 여러 개 고르기 (사용자): Shift·Ctrl(⌘)+클릭, 터치는 '여러 글자 고르기'를 켜고 톡
@@ -4398,7 +4554,7 @@ function dragLabel(e, g, wrap, v) {
     if (dwTouch.pinch) { put(dx0, dy0); moved = false; return; } // 두 손가락이 되면 옮기기 취소
     dx = dx0 + (ev.clientX - sx) * k; dy = dy0 + (ev.clientY - sy) * k; moved = true; put(dx, dy);
   };
-  const up = ev => { if (ev.pointerId !== pid) return; window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); if (moved && !dwTouch.pinch) dwBatch(mates.length ? `글자 ${mates.length + 1}개 옮김` : '', () => { saveDwTr(g.id, { dx: +dx.toFixed(2), dy: +dy.toFixed(2) }); for (const o of mates) saveDwTr(o.x.id, { dx: +(o.dx + dx - dx0).toFixed(2), dy: +(o.dy + dy - dy0).toFixed(2) }); }); };
+  const up = ev => { if (ev.pointerId !== pid) return; window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); dw.noClear = Date.now() + 400; if (moved && !dwTouch.pinch) dwBatch(mates.length ? `글자 ${mates.length + 1}개 옮김` : '', () => { saveDwTr(g.id, { dx: +dx.toFixed(2), dy: +dy.toFixed(2) }); for (const o of mates) saveDwTr(o.x.id, { dx: +(o.dx + dx - dx0).toFixed(2), dy: +(o.dy + dy - dy0).toFixed(2) }); }); };
   window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
 }
 function renderDwStage() {
@@ -4774,6 +4930,12 @@ $('#dw-stage').addEventListener('mousedown', e => {
   const up = () => { st.classList.remove('panning'); window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); };
   window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
 });
+// 빈 곳을 누르면 고른 글자 모두 풀기 (사용자)
+$('#dw-stage').addEventListener('click', e => {
+  if (dw.tab !== 'tr' || !(dw.sel || dw.msel?.size) || Date.now() < (dw.noClear || 0)) return;
+  if (e.target.closest('.dw-lab, .dw-legend, button, input, select')) return;
+  clearDwSel();
+});
 $('#dw-stage').addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
 
 // 수정 기록 보기: POG = 지금 보고 있는 페이지, 도면 = 전체 (확대했으면 화면에 보이는 구역 안에서 생긴 것만)
@@ -4900,6 +5062,8 @@ function renderDwSide() {
     if (ed && glLoaded) publishDw(v, states);
     nodes.push(h('div', { class: 'se-head' }, h('b', {}, `ver.${v.no}${dwFinal(dw.doc) === v.id ? ' ★최종본' : ''} · ${dw.lang}`),
       h('span', { class: needN ? 'badge warn' : 'badge final' }, needN ? `확인 필요 ${needN}` : '모두 번역됨')));
+    { const gl = canGl ? dwGlossaryEntries(states) : [];
+      if (gl.length) nodes.push(h('div', { class: 'se-btns' }, h('button', { class: 'btn small', onclick: () => dwGlossaryBatch(states) }, `📚 사전에 없는 말 ${gl.length}개 사전에 넣기`))); }
     const mids = dw.msel?.size > 1 ? groups.filter(x => dw.msel.has(x.id)) : [];
     const g = mids.length ? null : groups.find(x => x.id === dw.sel);
     if (mids.length) {
@@ -4912,44 +5076,57 @@ function renderDwSide() {
       const nb = (t, ax, ay) => h('button', { class: 'btn small dw-nudge', type: 'button', title: '고른 글자 모두 조금씩 옮기기', onclick: () => all(`글자 ${mids.length}개 옮김`, x => { const m = dwRowState(x).m; saveDwTr(x.id, { dx: +((m.dx || 0) + ax * st).toFixed(2), dy: +((m.dy || 0) + ay * st).toFixed(2) }); }) }, t);
       nodes.push(sec(`고른 글자 ${mids.length}개`,
         h('div', { class: 'tr-ko', style: 'max-height:120px;overflow:auto' }, mids.map(x => x.ko).join('\n')),
-        h('p', { class: 'se-help' }, '여기서 바꾸면 고른 글자에 모두 같이 들어가요. Shift·Ctrl+클릭으로 더 고르거나 빼고, Esc로 고르기를 풀어요.'),
+        h('p', { class: 'se-help' }, '여기서 바꾸면 고른 글자에 모두 같이 들어가요. 글자 오른쪽 끝 주황 막대를 끌어도 칸 폭이 같이 바뀌어요. Shift·Ctrl+클릭으로 더 고르거나 빼고, 빈 곳을 누르거나 Esc로 고르기를 풀어요.'),
         ed ? h('div', { class: 'se-btns dw-nudges' }, h('span', { class: 'nb-l' }, '글자 위치'), nb('◀', -1, 0), nb('▲', 0, -1), nb('▼', 0, 1), nb('▶', 1, 0)) : null,
         h('div', { class: 'se-btns' }, h('span', { class: 'nb-l' }, '글자 크기'), mk([0.6, 0.7, 0.8, 0.9, 1, 1.2, 1.4, 1.7, 2], 'sc', '글자 크기'),
-          h('span', { class: 'nb-l' }, '칸 폭'), mk([0.6, 0.8, 1, 1.2, 1.5, 2, 2.5, 3], 'wd', '칸 폭')),
+), wdControl(mids.map(x => x.id), ed), colorControl(mids.map(x => x.id), ed),
         h('div', { class: 'se-btns' },
-          ed ? h('button', { class: 'btn small ghost', onclick: () => all(`글자 ${mids.length}개 처음대로`, x => saveDwTr(x.id, { dx: 0, dy: 0, sc: 1, wd: 1 })) }, '위치·크기 처음대로') : null,
+          ed ? h('button', { class: 'btn small ghost', onclick: () => all(`글자 ${mids.length}개 처음대로`, x => saveDwTr(x.id, { dx: 0, dy: 0, sc: 1, wd: 1, c: '' })) }, '위치·크기·색 처음대로') : null,
           h('button', { class: 'btn small ghost', onclick: () => clearDwSel() }, '고르기 풀기'))));
     }
     if (g) {
       const s0 = dwRowState(g);
       const ta = h('textarea', { class: 'se-memo', rows: 3, placeholder: s0.a.text, disabled: !ed, title: 'Enter로 줄을 바꿀 수 있어요' }); ta.value = s0.value;
-      ta.addEventListener('input', () => { saveDwTr(g.id, { text: ta.value.trim() }); renderDwStage(); });
-      if (canGl) ta.addEventListener('change', () => {
-        const val = ta.value.trim();
-        if (val && s0.a.missing.length) askGlossary({ id: 'dw' }, { key: g.id, label: '도면 매대명', ko: g.ko, addCat: '카테고리' }, val,
-          { lang: dw.lang, st: { a: s0.a, custom: false }, onUse: x => saveDwTr(g.id, { text: x }), after: () => renderDw() });
-      });
+      ta.addEventListener('input', () => { saveDwTr(g.id, { text: ta.value.trim() }); refreshSameKo(g, v); });
+      ta.addEventListener('change', () => renderDwSide()); // 사전 질문 창은 바로 안 띄움: 위 '사전에 넣기'로 한꺼번에 (사용자)
       const scSel = h('select', { class: 'nb-sel', disabled: !ed }, ...[0.6, 0.7, 0.8, 0.9, 1, 1.2, 1.4, 1.7, 2].map(x => h('option', { value: x }, Math.round(x * 100) + '%')));
       scSel.value = String(s0.m.sc || 1); scSel.onchange = () => { saveDwTr(g.id, { sc: Number(scSel.value) }); renderDwStage(); };
       // 칸 폭: 영어가 이 폭 안에서 줄바꿈됨 (원래 한글 칸 폭 기준)
-      const wdSel = h('select', { class: 'nb-sel', disabled: !ed }, ...[0.6, 0.8, 1, 1.2, 1.5, 2, 2.5, 3].map(x => h('option', { value: x }, Math.round(x * 100) + '%')));
-      wdSel.value = String(s0.m.wd || 1); wdSel.onchange = () => { saveDwTr(g.id, { wd: Number(wdSel.value) }); renderDwStage(); };
       const nudge = (ax, ay) => { const m = dwRowState(g).m, st = Math.max(0.5, (v.crop?.w || v.w) / 300); saveDwTr(g.id, { dx: +((m.dx || 0) + ax * st).toFixed(2), dy: +((m.dy || 0) + ay * st).toFixed(2) }); renderDwStage(); };
       const nb = (t, ax, ay) => h('button', { class: 'btn small dw-nudge', type: 'button', title: '글자 조금씩 옮기기', onclick: () => nudge(ax, ay) }, t);
       nodes.push(sec('고르는 글자', h('div', { class: 'tr-ko' }, g.lines.join('\n')),
         ta, s0.a.missing.length && !s0.m.text && !s0.prev ? h('div', { class: 'tr-why', style: 'color:var(--red)' }, `사전에 없는 말: ${s0.a.missing.join(', ')}`) : null,
-        s0.status === 'prev' ? h('div', { class: 'tr-why' }, '이전 버전 번역을 그대로 가져왔어요') : null,
-        h('p', { class: 'se-help' }, '영어는 칸 폭 안에서 저절로 줄바꿈돼요. 원하는 곳에서 바꾸려면 Enter를 누르세요.'),
+        s0.status === 'prev' ? h('div', { class: 'tr-why' }, s0.same ? '같은 이름 매대의 번역을 같이 쓰고 있어요' : '이전 버전 번역을 그대로 가져왔어요') : null,
+        h('p', { class: 'se-help' }, '영어는 칸 폭 안에서 저절로 줄바꿈돼요. 원하는 곳에서 바꾸려면 Enter를 누르세요. 칸 폭은 아래 막대나, 도면 글자 오른쪽 끝 주황 막대를 끌어서 바꿔요.'),
         ed ? h('div', { class: 'se-btns dw-nudges' }, h('span', { class: 'nb-l' }, '글자 위치'), nb('◀', -1, 0), nb('▲', 0, -1), nb('▼', 0, 1), nb('▶', 1, 0)) : null,
-        h('div', { class: 'se-btns' }, h('span', { class: 'nb-l' }, '글자 크기'), scSel, h('span', { class: 'nb-l' }, '칸 폭'), wdSel,
-          ed ? h('button', { class: 'btn small ghost', onclick: () => { saveDwTr(g.id, { dx: 0, dy: 0, sc: 1, wd: 1 }); renderDw(); } }, '위치·크기 처음대로') : null,
+        wdControl([g.id], ed), colorControl([g.id], ed),
+        h('div', { class: 'se-btns' }, h('span', { class: 'nb-l' }, '글자 크기'), scSel,
+          ed ? h('button', { class: 'btn small ghost', onclick: () => { saveDwTr(g.id, { dx: 0, dy: 0, sc: 1, wd: 1, c: '' }); renderDw(); } }, '위치·크기·색 처음대로') : null,
           canGl && s0.a.missing.length ? h('button', { class: 'btn small ghost', onclick: () => askGlossary({ id: 'dw' }, { key: g.id, label: '도면 매대명', ko: g.ko, addCat: '카테고리' }, ta.value.trim(),
             { lang: dw.lang, st: { a: s0.a, custom: false }, onUse: x => saveDwTr(g.id, { text: x }), after: () => renderDw() }) }, '사전에 추가') : null)));
     }
     const only = h('input', { type: 'checkbox', checked: dw.onlyNeed }); only.onchange = () => { dw.onlyNeed = only.checked; renderDwSide(); };
+    // 목록에서 바로 번역 입력 (사용자: 빈 단어를 바로 넣고 싶음). Enter = 다음 칸
+    const list = h('div', { class: 'dw-glist' });
+    const rows = states.filter(([, s0]) => !dw.onlyNeed || s0.need).map(([x, s0]) => {
+      const pick = ev => { if (ev.shiftKey || ev.ctrlKey || ev.metaKey || dw.multiLab) { toggleDwSel(x.id); paintDwSel(); return; } dw.msel = new Set(); dw.sel = x.id; paintDwSel(); labEl(x.id)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }); };
+      let en;
+      if (ed) {
+        en = h('input', { class: 'dw-gin' + (s0.need ? ' need' : ''), placeholder: s0.need ? '번역 입력' : s0.show, title: s0.need ? `사전에 없는 말: ${s0.a.missing.join(', ')}` : '' }); en.value = s0.m.text || '';
+        en.addEventListener('focus', () => { dw.msel = new Set(); dw.sel = x.id; paintDwSel(); });
+        en.dataset.ko = norm(x.ko);
+        en.addEventListener('input', () => { saveDwTr(x.id, { text: en.value.trim() }); refreshSameKo(x, v);
+          // 같은 이름 매대 칸도 같이 채워진 것으로 표시 (빈 칸이면 그 번역이 보임)
+          list.querySelectorAll('input.dw-gin').forEach(z => { if (z === en || z.dataset.ko !== en.dataset.ko || z.value) return; z.placeholder = en.value.trim() || '번역 입력'; z.classList.toggle('need', !en.value.trim()); }); });
+        en.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); const all = [...list.querySelectorAll('input.dw-gin')], i = all.indexOf(en); const order = [...all.slice(i + 1), ...all.slice(0, i)]; (order.find(z => z.classList.contains('need') && !z.value) || order.find(z => !z.value && z.placeholder === '번역 입력'))?.focus(); } });
+      } else en = h('span', { class: 'en' }, s0.need ? '!' : s0.show);
+      return h('div', { class: 'dw-gi' + (s0.need ? ' need' : '') + (dwSelIds().includes(x.id) ? ' on' : '') + (ed ? ' edit' : ''), onclick: ev => { if (ev.target.tagName !== 'INPUT') pick(ev); } },
+        h('span', { class: 'ko' }, x.ko), en);
+    });
+    list.append(...rows);
+    list.addEventListener('focusout', () => setTimeout(() => { if (!list.contains(document.activeElement)) renderDwSide(); }, 0));
     nodes.push(sec(`매대명 ${groups.length}개`, h('label', { class: 'nb-chk' }, only, ' 확인 필요만'),
-      h('div', { class: 'dw-glist' }, ...states.filter(([, s0]) => !dw.onlyNeed || s0.need).map(([x, s0]) => h('div', { class: 'dw-gi' + (s0.need ? ' need' : '') + (dwSelIds().includes(x.id) ? ' on' : ''), onclick: ev => { if (ev.shiftKey || ev.ctrlKey || ev.metaKey || dw.multiLab) { toggleDwSel(x.id); paintDwSel(); return; } dw.msel = new Set(); dw.sel = x.id; renderDwStage(); renderDwSide(); } },
-        h('span', { class: 'ko' }, x.ko), h('span', { class: 'en' }, s0.need ? '!' : s0.show))))));
+      ed ? h('p', { class: 'se-help' }, '오른쪽 칸에 바로 번역을 써요. Enter = 다음 빈 칸. 같은 이름 매대는 하나만 쓰면 같이 들어가요.') : null, list));
     nodes.push(sec('버전 기록', ...vers.filter(x => x.exported).map(x => verCard(x, { canStar: false, onOpen: () => { dw.vId = x.id; dw.sel = null; dw.msel = new Set(); renderDw(); } }))));
   }
   box.replaceChildren(...nodes);
