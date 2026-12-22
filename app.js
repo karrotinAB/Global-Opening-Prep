@@ -4036,10 +4036,22 @@ dropZone.addEventListener('drop', async e => {
 // 다른 곳에 떨어뜨려도 브라우저가 파일을 열어 사이트를 떠나지 않게
 window.addEventListener('dragover', e => { if (state.view === 'dw-up' && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
 window.addEventListener('drop', e => { if (state.view === 'dw-up') e.preventDefault(); });
-$('#dw-print').onclick = () => {
-  const imgs = $$('#dw-stage img').filter(i => !i.complete);
-  Promise.all(imgs.map(i => new Promise(r => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); setTimeout(r, 8000); }))).then(() => window.print());
-};
+// 도면 PDF: A4 가로·세로 고르기 (사용자). 도면이 세로로 길면 세로를 추천, 고른 것은 브라우저에 기억
+function askOrient(root, go) {
+  const ar = parseFloat(root?.querySelector('.dw-canvas')?.style.getPropertyValue('--ar')) || 1.414;
+  let last = ''; try { last = localStorage.getItem('dwOrient') || ''; } catch { }
+  const rec = ar < 1 ? 'p' : 'l';
+  const pick = o => { close(); try { localStorage.setItem('dwOrient', o); } catch { }
+    document.body.classList.toggle('dw-portrait', o === 'p');
+    const imgs = [...(root || document).querySelectorAll('img')].filter(i => !i.complete);
+    Promise.all(imgs.map(i => new Promise(r => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); setTimeout(r, 8000); })))
+      .then(() => { go(); setTimeout(() => document.body.classList.remove('dw-portrait'), 500); }); };
+  const btn = (o, label) => h('button', { class: 'btn orient-btn' + (o === (last || rec) ? ' primary' : ''), onclick: () => pick(o) },
+    h('span', { class: 'orient-ic ' + o }), h('b', {}, label), o === rec ? h('span', { class: 'orient-rec' }, '이 도면에 잘 맞아요') : null);
+  const close = modal(h('div', {}, h('h3', {}, 'PDF 방향'), h('p', { class: 'mut' }, 'A4 한 장에 도면 전체가 들어가요.'),
+    h('div', { class: 'orient-row' }, btn('l', 'A4 가로'), btn('p', 'A4 세로'))));
+}
+$('#dw-print').onclick = () => askOrient($('#dw-stage'), () => window.print());
 
 // SVG 읽기: 위험한 부분(script 등) 빼고, 화면 밖에 그려서 글자마다 위치를 잰 뒤 매대 단위로 묶음
 async function analyzeSvg(text) {
@@ -6898,4 +6910,4 @@ function renderFxdSide(list, miss, hidden = []) {
   box.classList.toggle('hidden', !nodes.length);
 }
 $('#fxd-search')?.addEventListener('input', renderFxdList);
-$('#fxd-pdf')?.addEventListener('click', () => { const pog = state.pogs.find(p => p.id === fxd.pogId); const t0 = document.title; document.title = `집기도면_${pog?.branchName || pog?.storeName || ''}_${fxd.lang}`.replace(/[\\/:*?"<>|]/g, ''); window.print(); document.title = t0; });
+$('#fxd-pdf')?.addEventListener('click', () => askOrient($('#v-fxd'), () => { const pog = state.pogs.find(p => p.id === fxd.pogId); const t0 = document.title; document.title = `집기도면_${pog?.branchName || pog?.storeName || ''}_${fxd.lang}`.replace(/[\\/:*?"<>|]/g, ''); window.print(); document.title = t0; }));

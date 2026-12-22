@@ -236,6 +236,13 @@ nav button.on { background: rgba(255,255,255,.24); opacity: 1; font-weight: 700;
 .ph-dw:hover { border-color: var(--or); color: var(--or-d); }
 .ph { position: relative; }
 @page dwg { size: A4 landscape; margin: 0; }
+@page dwgp { size: A4 portrait; margin: 0; }
+.orient-row { display: flex; gap: 12px; margin-top: 10px; }
+.orient-btn { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 10px; height: auto; }
+.orient-ic { display: block; border: 2px solid currentColor; border-radius: 2px; }
+.orient-ic.l { width: 42px; height: 30px; } .orient-ic.p { width: 30px; height: 42px; }
+.orient-rec { font-size: 11px; opacity: .8; }
+@media print { body.dw-portrait .dw-canvas { page: dwgp; width: min(198mm, calc(285mm * var(--ar, 1.414))) !important; } }
 
 /* 2.2 POG 번역 */
 .tr-scroll { flex: 1; overflow: auto; }
