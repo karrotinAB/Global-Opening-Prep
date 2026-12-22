@@ -4051,7 +4051,12 @@ function askOrient(root, go) {
   const close = modal(h('div', {}, h('h3', {}, 'PDF 방향'), h('p', { class: 'mut' }, 'A4 한 장에 도면 전체가 들어가요.'),
     h('div', { class: 'orient-row' }, btn('l', 'A4 가로'), btn('p', 'A4 세로'))));
 }
-$('#dw-print').onclick = () => askOrient($('#dw-stage'), () => window.print());
+// 파일 이름 = '매장명 Floor Plan' (사용자)
+$('#dw-print').onclick = () => askOrient($('#dw-stage'), () => {
+  const st = dwStores().find(x => x.id === dw.id), name = storeName(st) || dw.doc?.storeName || st?.code || '';
+  const t0 = document.title; document.title = `${name} Floor Plan`.replace(/[\\/:*?"<>|]/g, '').trim();
+  window.print(); setTimeout(() => { document.title = t0; }, 1000);
+});
 
 // SVG 읽기: 위험한 부분(script 등) 빼고, 화면 밖에 그려서 글자마다 위치를 잰 뒤 매대 단위로 묶음
 async function analyzeSvg(text) {
