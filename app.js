@@ -28,7 +28,7 @@ const CATS = ['카테고리', '매대타입', '고리타입', '선반/파이프'
 const LEVELS = { admin: '관리자', pog: 'POG팀', vmd: 'VMD팀', global: '글로벌사업부', buyer: '바이어', finder: '제품 찾기만', editor: '편집 (예전 레벨)', none: '권한 없음', blocked: '접속 막힘' };
 const ASSIGNABLE = ['admin', 'pog', 'vmd', 'global', 'buyer', 'finder', 'none']; // editor는 예전 레벨: 그대로 동작하지만 새로 고를 수는 없음. none = 이 사이트는 못 씀 (수출서류 사이트만 쓰는 계정)
 // 레벨마다 볼 수 있는 화면(views)과 편집할 수 있는 부분(edit). 진짜 차단은 firestore.rules / storage.rules가 함
-const STAFF_VIEWS = ['home', 'stores', 'barcodes', 'drawing', 'dw-up', 'dw-tr', 'dw-online', 'pog-home', 'pog-make', 'pog-trans', 'pog-online', 'pog-fxd', 'pog-fxdtr', 'pog-fxdon', 'glossary', 'finder'];
+const STAFF_VIEWS = ['home', 'schedule', 'stores', 'barcodes', 'drawing', 'dw-up', 'dw-tr', 'dw-online', 'pog-home', 'pog-make', 'pog-trans', 'pog-online', 'pog-fxd', 'pog-fxdtr', 'pog-fxdon', 'glossary', 'finder'];
 const ALL_EDIT = ['calc', 'stores', 'barcodes', 'drawing', 'drawing-trans', 'pog-make', 'pog-trans', 'glossary', 'glossary-add', 'glossary-make'];
 // glossary-make = 선반/파이프·집기 '제작필요' 체크만 (POG팀도 · 사용자)
 // glossary-add = 용어 사전에 새 단어 넣기만 (POG팀도 · 사용자). 이미 있는 단어 고치기·지우기는 glossary (글사부·관리자)
@@ -244,7 +244,7 @@ function startListeners() {
   unsubs.push(onSnapshot(pq, s => {
     state.pogs = s.docs.map(d => ({ id: d.id, ...d.data() }))
       .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
-    renderPogList(); renderOnlineList(); renderTrList(); scheduleTeamSync(); fillPrefixes(); renderFdStores(); renderFxdList();
+    renderPogList(); renderOnlineList(); renderTrList(); renderSchedule(); scheduleTeamSync(); fillPrefixes(); renderFdStores(); renderFxdList();
     if (fxd.pogId && state.view?.startsWith('pog-fxd')) renderFxd(); // 집기도면: 위치·크기가 바뀌면 다시 그림
   }, e => toast('POG 목록을 읽지 못했어요: ' + e.code)));
   if (state.level === 'admin') unsubs.push(onSnapshot(collection(db, 'roles'), s => {
@@ -254,11 +254,11 @@ function startListeners() {
   if (!isStaff()) return; // 바이어·매장 계정: 사전·담당자는 필요 없음
   unsubs.push(onSnapshot(collection(db, 'stores'), s => {
     state.stores = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.code).localeCompare(String(b.code)));
-    renderStores(); renderDwList(); if (tr.pog) subTrDw(); fillPrefixes();
+    renderStores(); renderSchedule(); renderDwList(); if (tr.pog) subTrDw(); fillPrefixes();
   }, e => toast('매장 목록을 읽지 못했어요: ' + e.code)));
   unsubs.push(onSnapshot(collection(db, 'drawings'), s => {
     state.dwMap = new Map(s.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
-    renderStores(); renderDwList(); fillPrefixes(); renderFdStores();
+    renderStores(); renderSchedule(); renderDwList(); fillPrefixes(); renderFdStores();
   }, () => { }));
   unsubs.push(onSnapshot(query(collection(db, 'managers'), orderBy('name')), s => {
     state.managers = s.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -3833,6 +3833,60 @@ function deleteStoreAll(st) {
     } catch (e) { alert('지우다가 멈췄어요: ' + (e.code || e.message) + '\n다시 누르면 남은 것을 이어서 지워요.'); go_.textContent = '모두 삭제'; go_.disabled = false; inp.disabled = false; }
   };
 }
+/* ---------- 매장 오픈 스케줄 (사용자) ----------
+   매장 등록(stores)의 openDate 순서로, 달마다 묶어 D-day와 도면·POG 진행 상태를 보여줌. 오픈일은 여기서도 고침 (같은 값) */
+let scFilter = 'next';
+const dayNum = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : null; };
+const todayNum = () => { const t = new Date(); return Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / 864e5; };
+function scDday(n) {
+  if (n == null) return { t: '미정', c: 'none' };
+  const d = n - todayNum();
+  if (d === 0) return { t: 'D-DAY', c: 'today' };
+  if (d < 0) return { t: `오픈 +${-d}`, c: 'past' };
+  return { t: `D-${d}`, c: d <= 14 ? 'sc-soon' : d <= 45 ? 'sc-near' : '' };
+}
+function renderSchedule() {
+  const body = $('#sc-body'); if (!body) return;
+  const ed = canEdit('stores'), today = todayNum();
+  const rows = state.stores.map(st => ({ st, n: dayNum(st.openDate) }));
+  const pick = rows.filter(r => scFilter === 'all' || (scFilter === 'past' ? r.n != null && r.n < today : r.n == null || r.n >= today));
+  // 앞으로: 가까운 날부터, 미정은 맨 뒤 / 오픈한 매장: 최근부터
+  pick.sort((a, b) => (a.n == null) - (b.n == null) || (scFilter === 'past' ? b.n - a.n : a.n - b.n) || String(a.st.code).localeCompare(String(b.st.code)));
+  $('#sc-count').textContent = `${pick.length}개 매장`;
+  body.innerHTML = '';
+  if (!pick.length) { body.append(h('p', { class: 'mut pad' }, scFilter === 'past' ? '아직 오픈한 매장이 없어요.' : '등록된 매장이 없어요. 매장 등록에서 먼저 넣어 주세요.')); return; }
+  let month = null;
+  for (const { st, n } of pick) {
+    const m = n == null ? '오픈일 미정' : `${st.openDate.slice(0, 4)}년 ${+st.openDate.slice(5, 7)}월`;
+    if (m !== month) { month = m; body.append(h('div', { class: 'sc-month' }, m)); }
+    const dd = scDday(n);
+    const d = state.dwMap.get(st.id), fin = d && dwFinalNo(d);
+    const pogs = state.pogs.filter(p => p.storeId === st.id || (st.code && String(p.storeCode || '').trim() === String(st.code).trim()));
+    const pFin = pogs.some(p => p.status === 'final');
+    const step = (label, cls, title, view) => h('button', { class: 'sc-step ' + cls, title, onclick: () => go(view) }, label);
+    const dwStep = !d?.latestNo ? step('도면 없음', '', '도면이 아직 안 올라왔어요', 'dw-up')
+      : d.latestExported || fin || d.status === 'final' ? step(`✓ 도면 ver.${fin || d.latestNo}`, 'ok', '도면을 내보냈어요', 'dw-online')
+      : step(`도면 작성 중 ver.${d.latestNo}`, 'mid', '도면을 올렸지만 아직 내보내지 않았어요', 'dw-up');
+    const pogStep = !pogs.length ? step('POG 없음', '', 'POG를 아직 안 가져왔어요', 'pog-make')
+      : pFin ? step('✓ POG 최종', 'ok', '최종 POG가 있어요', 'pog-online')
+      : step('POG 작성 중', 'mid', 'POG를 만드는 중이에요 (최종 내보내기 전)', 'pog-make');
+    let dateEl;
+    if (ed) {
+      dateEl = h('input', { type: 'date', value: st.openDate || '' });
+      dateEl.addEventListener('change', async () => {
+        await updateDoc(doc(db, 'stores', st.id), { openDate: dateEl.value, updatedAt: serverTimestamp(), updatedBy: me() });
+        toast('오픈일을 바꿨어요');
+      });
+    } else dateEl = h('span', {}, st.openDate || '-');
+    body.append(h('div', { class: 'sc-row' },
+      h('div', { class: 'sc-dday ' + dd.c }, dd.t),
+      h('div', { class: 'sc-date' }, dateEl),
+      h('div', { class: 'sc-name' }, h('b', {}, storeName(st) || '(이름 없음)'), h('small', {}, `매장코드 ${st.code || '-'}${d?.area ? ` · ${d.area}평` : ''}`)),
+      h('div', { class: 'sc-steps' }, dwStep, pogStep)));
+  }
+}
+$$('#sc-filter button').forEach(b => b.onclick = () => { scFilter = b.dataset.f; $$('#sc-filter button').forEach(x => x.classList.toggle('on', x === b)); renderSchedule(); });
+
 function renderStores() {
   const body = $('#st-body'); if (!body) return;
   const ed = canEdit('stores');

@@ -1075,7 +1075,7 @@ body.pfit .pages .page-block { scroll-snap-align: start; scroll-margin-top: 12px
   /* 다른 메뉴도 늘 보이게 (사용자: 메뉴를 눌러도 다른 메뉴로 돌아갈 수 있어야 함). 하위 메뉴는 그 메뉴 바로 아래에 */
   #nav#nav.grp-dw > button, #nav#nav.grp-pog > button { display: block; } /* 위 '그 메뉴만' 규칙보다 세게 */
   #nav > button.hidden, #nav > .subnav.hidden { display: none !important; }
-  #nav > [data-view="home"] { order: 1; } #nav > [data-view="drawing"] { order: 2; } #nav > #subnav-dw { order: 3; }
+  #nav > [data-view="home"] { order: 1; } #nav > [data-view="schedule"] { order: 1; } #nav > [data-view="drawing"] { order: 2; } #nav > #subnav-dw { order: 3; }
   #nav > [data-view="pog-home"] { order: 4; } #nav > #subnav { order: 5; } #nav > [data-view="finder"] { order: 6; } #nav > .nav-sub { order: 7; }
   /* 안쪽 화면에서는 왼쪽 메뉴 숨김. '☰ 메뉴'로 잠깐 열림 (화면 위에 겹쳐서) */
   body.nav-hide .nav-toggle { display: inline-block; }
@@ -1159,3 +1159,36 @@ body.pfit .pages .page-block { scroll-snap-align: start; scroll-margin-top: 12px
 
 /* 글자 인식으로 읽은 윤곽선 매대명 칸 (도면 업로드) */
 .dw-box.pick.ocr { border: 1.5px dashed #f7931e; background: rgba(247, 147, 30, .12); }
+
+/* 매장 오픈 스케줄 (사용자: 처음 화면 맨 위 3칸 길이 타일) */
+.tiles .tile.wide { grid-column: 1 / -1; aspect-ratio: auto; height: 96px; flex-direction: row; gap: 14px; margin-bottom: 14px; background: #fff4e6; }
+.tiles .tile.wide:hover { background: #ffe9cf; }
+.tiles .tile.wide svg { width: 46px; height: 46px; }
+.tiles .tile.wide span { font-size: 18px; }
+.sc-wrap { max-width: 980px; }
+.sc-bar { display: flex; align-items: center; gap: 12px; margin: 14px 0 8px; flex-wrap: wrap; }
+.sc-month { margin: 18px 0 6px; font-weight: 700; font-size: 15px; color: #444; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.sc-row { display: grid; grid-template-columns: 78px 150px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 6px; border-bottom: 1px solid #f0f0f0; }
+.sc-row:hover { background: #fafafa; }
+.sc-dday { font-weight: 700; text-align: center; border-radius: 8px; padding: 6px 0; background: #f2f2f2; color: #555; font-size: 14px; }
+.sc-dday.sc-soon { background: var(--accent); color: #fff; }
+.sc-dday.sc-near { background: #ffe2bd; color: #a35400; }
+.sc-dday.today { background: #d61518; color: #fff; }
+.sc-dday.past { background: #eee; color: #999; font-weight: 500; }
+.sc-dday.none { background: #fff; color: #bbb; border: 1px dashed #ddd; }
+.sc-date input { width: 100%; font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; }
+.sc-date span { color: #555; }
+.sc-name b { display: block; }
+.sc-name small { color: var(--mut); }
+.sc-steps { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.sc-step { font-size: 12px; padding: 4px 9px; border-radius: 999px; background: #f2f2f2; color: #888; border: 0; font-family: inherit; cursor: pointer; white-space: nowrap; }
+.sc-step.ok { background: #e3f4e8; color: #0a7a3a; }
+.sc-step.mid { background: #fff1db; color: #a35400; }
+.sc-step:hover { filter: brightness(.96); }
+@media (max-width: 700px) {
+  .tiles .tile.wide { height: 70px; margin-bottom: 4px; }
+  .tiles .tile.wide svg { width: 34px; height: 34px; }
+  .tiles .tile.wide span { font-size: 15px; }
+  .sc-row { grid-template-columns: 64px minmax(0, 1fr); }
+  .sc-date, .sc-steps { grid-column: 2; justify-content: flex-start; }
+}
