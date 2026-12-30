@@ -1166,6 +1166,7 @@ body.pfit .pages .page-block { scroll-snap-align: start; scroll-margin-top: 12px
 .tiles .tile.wide svg { width: 46px; height: 46px; }
 .tiles .tile.wide span { font-size: 18px; }
 .sc-wrap { max-width: none; margin: 20px; }
+.sc-bar { display: flex; align-items: center; gap: 12px; margin: 14px 0 18px; flex-wrap: wrap; }
 .sc-month { margin: 18px 0 6px; font-weight: 700; font-size: 15px; color: #444; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
 .sc-row { display: grid; grid-template-columns: 78px 150px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 6px; border-bottom: 1px solid #f0f0f0; }
 .sc-row:hover { background: #fafafa; }
