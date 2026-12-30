@@ -218,7 +218,7 @@ pogs/{pogId}/translations/{언어} // 언어 = 'English' 또는 사전 추가 �
   out: { 같은 모양 }             // '온라인 POG에 반영'을 누른 순간의 최종 번역(사전 자동 + 사람 입력). 온라인 POG는 이것만 씀 (바이어는 사전을 못 읽음)
   lang, updatedAt, updatedBy, publishedAt, publishedBy
 
-stores/{id}      code, partner, branch, openDate, createdAt, createdBy   // 매장 등록 (글사부). code = POG 사이트 매장코드와 같아야 POG와 이어짐
+stores/{id}      code, partner, branch, openDate, opened(오픈 완료 true / 예정 false, 없으면 날짜로), createdAt, createdBy   // 매장 등록 (글사부). code = POG 사이트 매장코드와 같아야 POG와 이어짐
 drawings/{storeId}               // 매장 하나에 도면 하나 (문서 ID = stores 문서 ID)
   storeId, storeCode, area(평수), status('final' = 한 번이라도 내보냄), latestNo, latestExported, finalVersion(★ 버전 id), finalNo
 drawings/{storeId}/versions/{vId} // vId = v1, v2 …
@@ -383,7 +383,7 @@ glossary/{id}    cat, ko, en, code, make, tr, auto, createdBy, updatedBy, update
 - 권한: 글사부·관리자 모두, VMD·인테리어·POG팀은 자기 부서 줄의 업무·담당자만 (`scCan`, 규칙 `myDept()`). 관리부 줄은 글사부·관리자만. 읽기는 collectionGroup(`schedTasks`·`schedLines`) 한 번에.
 
 ### 매장 등록 (처음 화면 타일 · 상단 '매장 등록')
-- 글사부·관리자가 매장코드 / 파트너 이름 / 지점 이름 / 오픈 예상일을 넣는다. 목록에서 바로 고치고, 도면 상태가 보인다. **매장 삭제는 관리자만** (규칙 `allow delete: admin`). 삭제하면 **그 매장의 POG(매장코드가 같거나 storeId로 이어진 것: 페이지·번역·메모 사진)와 도면(모든 버전·SVG 파일·번역)까지 모두 지움** (`deleteStoreAll` → `deletePogAll`/`deleteDrawingAll`). 지울 목록을 보여주고 **'매장 삭제하겠습니다'를 똑같이 써야** 버튼이 켜짐. 중간에 멈추면 다시 눌러 이어서 지움.
+- 글사부·관리자가 매장코드 / 파트너 이름 / 지점 이름 / 오픈 예상일 / **상태(오픈 예정·오픈 완료, `opened`)**를 넣는다. 상태를 안 고른 예전 매장은 오픈 예상일이 지났으면 오픈 완료로 봄(`stOpened`). 오픈 스케줄의 '앞으로 오픈 / 오픈한 매장'도 이 값으로 나눔. 도면(업로드·번역·온라인)·POG(만들기·번역·온라인)·집기도면의 왼쪽 목록도 '오픈 예정 · n' / '오픈 완료 · n' 두 칸(`appendOpenGroups`, POG는 `pogStore`로 매장을 찾음, 못 찾으면 예정 쪽, 바이어는 안 나눔). Korea-Store-Prep처럼 칸 제목 앞 외계인 그림(`img/sec-alien.png`, Korea에서 가져옴), 오픈 예정 = 주황·처음 펼침, 오픈 완료 = 노랑·처음 접힘, 누르면 펼치고 접음(브라우저에 기억 `openGrp`), 찾는 중·지금 연 것이 든 칸은 저절로 펼침 (사용자). 목록에서 바로 고치고, 도면 상태가 보인다. **매장 삭제는 관리자만** (규칙 `allow delete: admin`). 삭제하면 **그 매장의 POG(매장코드가 같거나 storeId로 이어진 것: 페이지·번역·메모 사진)와 도면(모든 버전·SVG 파일·번역)까지 모두 지움** (`deleteStoreAll` → `deletePogAll`/`deleteDrawingAll`). 지울 목록을 보여주고 **'매장 삭제하겠습니다'를 똑같이 써야** 버튼이 켜짐. 중간에 멈추면 다시 눌러 이어서 지움.
 - POG와는 **매장코드 = POG의 storeCode**로 이어진다 (또는 pog.storeId).
 
 ### 1. 도면 (탭 2개)

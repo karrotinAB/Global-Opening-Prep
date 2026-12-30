@@ -62,6 +62,12 @@ nav button.on { background: rgba(255,255,255,.24); opacity: 1; font-weight: 700;
 .side-title { font-weight: 700; }
 .search { padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; font: inherit; }
 .plist { display: flex; flex-direction: column; gap: 6px; }
+.pl-group { display: flex; align-items: center; gap: 5px; cursor: pointer; user-select: none; padding: 8px 6px; border-radius: 8px; border-left: 4px solid var(--or); background: #fff4e6; font-size: 13px; }
+.pl-group:hover { filter: brightness(.97); }
+.pl-group.done { border-left-color: #f2b800; background: #fff6cc; margin-top: 6px; } /* 오픈 완료 = 노랑 (Korea와 같음) */
+.pl-arrow { width: 12px; color: #666; font-size: 12px; }
+.pl-ic { height: 19px; width: auto; display: block; pointer-events: none; user-select: none; -webkit-user-drag: none; }
+.pl-gbox { display: flex; flex-direction: column; gap: 6px; padding-left: 6px; }
 .pitem { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; cursor: pointer; }
 .pitem:hover { border-color: #c9ccd1; }
 .pitem.on { border-color: var(--or); background: #fff8f0; }
@@ -172,6 +178,8 @@ nav button.on { background: rgba(255,255,255,.24); opacity: 1; font-weight: 700;
 .st-add .st-date { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--mut); white-space: nowrap; }
 .st-add .st-date input { flex: none; width: 150px; }
 .st-table td input[type=date] { font-size: 13px; }
+select.st-open { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; background: #fff4e6; color: #b35f00; font-weight: 600; flex: none; }
+select.st-open.done { background: #eef7f0; color: #2f7a46; }
 .st-dw { font-size: 12px; color: var(--mut); white-space: nowrap; }
 .tiles.five { grid-template-columns: repeat(3, 170px); }
 .tiles.five .tile.sub { margin-top: 14px; }
