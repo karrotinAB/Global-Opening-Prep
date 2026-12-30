@@ -3,7 +3,7 @@ import { getAuth, initializeAuth, inMemoryPersistence, onAuthStateChanged, signI
   sendPasswordResetEmail, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, collection, doc, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, query, orderBy, where, limit,
-  writeBatch, serverTimestamp, arrayUnion, arrayRemove, deleteField, getDocs, getDoc, getCountFromServer, startAfter, FieldPath, documentId
+  writeBatch, collectionGroup, serverTimestamp, arrayUnion, arrayRemove, deleteField, getDocs, getDoc, getCountFromServer, startAfter, FieldPath, documentId
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getStorage, ref as sRef, uploadBytes, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
@@ -25,8 +25,8 @@ const st = getStorage(fb);
 // 헤더 매대명은 사전에 두지 않음: 매번 달라서 도면 번역(VMD 도면)에서 가져옴. 팀명은 가져온 POG에서 자동으로 채움
 const CATS = ['카테고리', '매대타입', '고리타입', '선반/파이프', '집기', '팀명'];
 // 계정 레벨. roles/{이메일} 문서가 없으면 'finder' (제품 찾기만)
-const LEVELS = { admin: '관리자', pog: 'POG팀', vmd: 'VMD팀', global: '글로벌사업부', buyer: '바이어', finder: '제품 찾기만', editor: '편집 (예전 레벨)', none: '권한 없음', blocked: '접속 막힘' };
-const ASSIGNABLE = ['admin', 'pog', 'vmd', 'global', 'buyer', 'finder', 'none']; // editor는 예전 레벨: 그대로 동작하지만 새로 고를 수는 없음. none = 이 사이트는 못 씀 (수출서류 사이트만 쓰는 계정)
+const LEVELS = { admin: '관리자', pog: 'POG팀', vmd: 'VMD팀', interior: '인테리어팀', global: '글로벌사업부', buyer: '바이어', finder: '제품 찾기만', editor: '편집 (예전 레벨)', none: '권한 없음', blocked: '접속 막힘' };
+const ASSIGNABLE = ['admin', 'pog', 'vmd', 'interior', 'global', 'buyer', 'finder', 'none']; // editor는 예전 레벨: 그대로 동작하지만 새로 고를 수는 없음. none = 이 사이트는 못 씀 (수출서류 사이트만 쓰는 계정)
 // 레벨마다 볼 수 있는 화면(views)과 편집할 수 있는 부분(edit). 진짜 차단은 firestore.rules / storage.rules가 함
 const STAFF_VIEWS = ['home', 'schedule', 'stores', 'barcodes', 'drawing', 'dw-up', 'dw-tr', 'dw-online', 'pog-home', 'pog-make', 'pog-trans', 'pog-online', 'pog-fxd', 'pog-fxdtr', 'pog-fxdon', 'glossary', 'finder'];
 const ALL_EDIT = ['calc', 'stores', 'barcodes', 'drawing', 'drawing-trans', 'pog-make', 'pog-trans', 'glossary', 'glossary-add', 'glossary-make'];
@@ -36,6 +36,7 @@ const ACCESS = {
   admin: { views: [...STAFF_VIEWS, 'accounts'], edit: ALL_EDIT },
   pog: { views: STAFF_VIEWS.filter(v => !['dw-tr', 'pog-trans', 'pog-fxdtr'].includes(v)), edit: ['pog-make', 'glossary-add', 'glossary-make'] },
   vmd: { views: STAFF_VIEWS, edit: ['drawing'] },
+  interior: { views: STAFF_VIEWS, edit: ['drawing'] }, // 인테리어팀: VMD팀과 같은 권한 (사용자). 오픈 스케줄은 자기 부서 줄만
   global: { views: STAFF_VIEWS, edit: ['calc', 'stores', 'barcodes', 'drawing-trans', 'pog-trans', 'glossary', 'glossary-add', 'glossary-make'] },
   buyer: { views: ['home', 'drawing', 'dw-online', 'pog-home', 'pog-online', 'pog-fxdon', 'finder'], edit: [] }, // 온라인 집기도면도 (사용자) // 최종본만 (규칙에서도 막음)
   finder: { views: ['finder'], edit: [] },
@@ -252,6 +253,7 @@ function startListeners() {
     renderAccounts();
   }));
   if (!isStaff()) return; // 바이어·매장 계정: 사전·담당자는 필요 없음
+  subSchedule();
   unsubs.push(onSnapshot(collection(db, 'stores'), s => {
     state.stores = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.code).localeCompare(String(b.code)));
     renderStores(); renderSchedule(); renderDwList(); if (tr.pog) subTrDw(); fillPrefixes();
@@ -295,6 +297,7 @@ function go(v) {
   if (v.startsWith('pog-fxd')) setFxdMode(v);
   window.scrollTo(0, 0);
   if (v === 'finder') { if (!fd.langSet && !isStaff()) fd.lang = contentFor(['English', ...Object.keys(fd.trs || {})]) || 'English'; fdStep(1); renderFdStores(); } // 제품 찾기는 늘 매장 고르기부터 (바이어는 영어부터)
+  if (v === 'schedule') renderSchedule();
   if (v === 'barcodes') { bcCount(); bcList(true); } else bcReport([], '', 0); // 건너뛴 줄 알림은 이 화면을 나가면 사라짐
 }
 $$('#nav button').forEach(b => b.onclick = () => go(b.dataset.view));
@@ -3833,59 +3836,213 @@ function deleteStoreAll(st) {
     } catch (e) { alert('지우다가 멈췄어요: ' + (e.code || e.message) + '\n다시 누르면 남은 것을 이어서 지워요.'); go_.textContent = '모두 삭제'; go_.disabled = false; inp.disabled = false; }
   };
 }
-/* ---------- 매장 오픈 스케줄 (사용자) ----------
-   매장 등록(stores)의 openDate 순서로, 달마다 묶어 D-day와 도면·POG 진행 상태를 보여줌. 오픈일은 여기서도 고침 (같은 값) */
+/* ---------- 매장 오픈 스케줄 = 간트 차트 (사용자) ----------
+   매장마다 부서 줄(글사부·VMD·인테리어·POG·관리부, 줄마다 담당자 이름) × 날짜. 업무 막대는 끌어서 옮기기·양 끝으로 기간, 빈 칸을 끌면 새 업무.
+   schedules/{storeId}/schedTasks/{id} = { name, dept, start, end, order, deleted? } · schedLines/{dept} = { name }
+   기본 업무 8개(d1~d8)는 문서가 없으면 화면에만 있음 (고치면 그때 저장, 지우면 deleted: true). '오픈'은 날짜가 없으면 매장 오픈 예상일
+   글로벌사업부·관리자는 모두, VMD·인테리어·POG팀은 자기 부서 줄만 (규칙도 같음) */
+const SC_DEPTS = [['global', '글사부'], ['vmd', 'VMD'], ['interior', '인테리어'], ['pog', 'POG'], ['mgmt', '관리부']];
+const SC_DEPT_NAME = Object.fromEntries(SC_DEPTS);
+const SC_DEFAULT = [['d1', '레이아웃 작업', 'interior'], ['d2', '품목도면 작업', 'vmd'], ['d3', 'POG 작업', 'pog'], ['d4', '패킹', 'mgmt'], ['d5', '출고', 'mgmt'], ['d6', '출항', 'global'], ['d7', '이동', 'global'], ['d8', '오픈', 'global']];
+const SC_COLOR = { global: '#f7931e', vmd: '#3d8bd9', interior: '#8a63c9', pog: '#2f9e5a', mgmt: '#7a7a7a' };
+const SC_DW = 24; // 하루 폭 (px)
+const sc = { tasks: new Map(), lines: new Map(), loaded: false };
 let scFilter = 'next';
 const dayNum = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : null; };
+const dayStr = n => new Date(n * 864e5).toISOString().slice(0, 10);
 const todayNum = () => { const t = new Date(); return Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / 864e5; };
+const scAll = () => ['admin', 'global', 'editor'].includes(state.level);
+const scCan = dept => scAll() || (['vmd', 'interior', 'pog'].includes(state.level) && state.level === dept);
 function scDday(n) {
-  if (n == null) return { t: '미정', c: 'none' };
+  if (n == null) return { t: '오픈일 미정', c: 'none' };
   const d = n - todayNum();
   if (d === 0) return { t: 'D-DAY', c: 'today' };
   if (d < 0) return { t: `오픈 +${-d}`, c: 'past' };
   return { t: `D-${d}`, c: d <= 14 ? 'sc-soon' : d <= 45 ? 'sc-near' : '' };
 }
+function subSchedule() {
+  if (!canSee('schedule')) return;
+  unsubs.push(onSnapshot(collectionGroup(db, 'schedTasks'), s => {
+    sc.tasks = new Map();
+    s.docs.forEach(d => { const sid = d.ref.path.split('/')[1]; if (!sc.tasks.has(sid)) sc.tasks.set(sid, new Map()); sc.tasks.get(sid).set(d.id, { id: d.id, ...d.data() }); });
+    sc.loaded = true; renderSchedule();
+  }, e => toast('오픈 스케줄을 읽지 못했어요: ' + e.code)));
+  unsubs.push(onSnapshot(collectionGroup(db, 'schedLines'), s => {
+    sc.lines = new Map();
+    s.docs.forEach(d => { const sid = d.ref.path.split('/')[1]; if (!sc.lines.has(sid)) sc.lines.set(sid, {}); sc.lines.get(sid)[d.id] = d.data().name || ''; });
+    renderSchedule();
+  }, () => { }));
+}
+// 이 매장의 업무 (기본 업무 + 저장된 것, 지운 것 빼고)
+function scTasksOf(st) {
+  const saved = sc.tasks.get(st.id) || new Map(), out = [];
+  SC_DEFAULT.forEach(([id, name, dept], i) => { if (!saved.has(id)) out.push({ id, name, dept, start: id === 'd8' ? st.openDate || '' : '', end: id === 'd8' ? st.openDate || '' : '', order: i, virtual: true }); });
+  for (const t of saved.values()) if (!t.deleted) out.push(t);
+  return out.sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+}
+async function scSave(st, t, patch) {
+  const v = { name: t.name, dept: t.dept, start: t.start || '', end: t.end || '', order: t.order ?? Date.now(), ...patch, updatedAt: serverTimestamp(), updatedBy: me() };
+  if (v.start && v.end && v.end < v.start) [v.start, v.end] = [v.end, v.start];
+  try { await setDoc(doc(db, 'schedules', st.id, 'schedTasks', t.id), v); }
+  catch (e) { toast('저장하지 못했어요: ' + (e.code || e.message)); }
+}
+async function scDelete(st, t) {
+  try {
+    if (/^d\d$/.test(t.id)) await setDoc(doc(db, 'schedules', st.id, 'schedTasks', t.id), { dept: t.dept, deleted: true, updatedAt: serverTimestamp(), updatedBy: me() });
+    else await deleteDoc(doc(db, 'schedules', st.id, 'schedTasks', t.id));
+    toast(`'${t.name}' 업무를 지웠어요`);
+  } catch (e) { toast('지우지 못했어요: ' + (e.code || e.message)); }
+}
+// 업무 고치기·추가 창
+function scEdit(st, t) {
+  const isNew = !t.id, depts = SC_DEPTS.filter(([k]) => scCan(k) || k === t.dept);
+  const name = h('input', { value: t.name || '', placeholder: '업무 이름 (예: 레이아웃 작업)' });
+  const dept = h('select', { disabled: !scAll() }, ...depts.map(([k, n]) => h('option', { value: k, selected: k === t.dept }, n)));
+  const start = h('input', { type: 'date', value: t.start || '' }), end = h('input', { type: 'date', value: t.end || '' });
+  const ok = h('button', { class: 'btn primary' }, isNew ? '추가' : '저장');
+  const del = isNew ? null : h('button', { class: 'btn ghost danger' }, '이 업무 지우기');
+  const close = modal(h('div', { class: 'sc-edit' },
+    h('h3', {}, `${storeName(st)} · ${isNew ? '업무 추가' : '업무 고치기'}`),
+    h('label', {}, '업무', name), h('label', {}, '담당 부서', dept),
+    h('div', { class: 'sc-ed-dates' }, h('label', {}, '시작', start), h('label', {}, '끝', end)),
+    h('p', { class: 'mut' }, '하루짜리 업무는 시작·끝을 같은 날로. 날짜를 비우면 왼쪽에 \'날짜 미정\'으로 보여요.'),
+    h('div', { class: 'modal-act' }, del, ok)));
+  name.focus();
+  ok.onclick = async () => {
+    const n = name.value.trim(); if (!n) { name.focus(); return; }
+    let s1 = start.value, e1 = end.value || start.value; if (!s1 && e1) s1 = e1;
+    close();
+    await scSave(st, isNew ? { id: 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), order: 100 + Date.now() / 1e13 } : t, { name: n, dept: dept.value, start: s1, end: e1 });
+  };
+  name.addEventListener('keydown', e => { if (e.key === 'Enter') ok.click(); });
+  if (del) del.onclick = async () => { if (!confirm(`'${t.name}' 업무를 지울까요?`)) return; close(); await scDelete(st, t); };
+}
+function scRange(stores) {
+  const today = todayNum(); let a = today - 7, b = today + 60;
+  for (const st of stores) {
+    const o = dayNum(st.openDate); if (o != null) { a = Math.min(a, o - 75); b = Math.max(b, o + 10); }
+    for (const t of scTasksOf(st)) { const s1 = dayNum(t.start), e1 = dayNum(t.end); if (s1 != null) a = Math.min(a, s1 - 3); if (e1 != null) b = Math.max(b, e1 + 7); }
+  }
+  // 달 첫날부터 시작
+  const d = new Date(a * 864e5); a = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 864e5;
+  return [a, Math.min(b, a + 730)];
+}
 function renderSchedule() {
   const body = $('#sc-body'); if (!body) return;
-  const ed = canEdit('stores'), today = todayNum();
+  if (state.view !== 'schedule' && body.childElementCount) { sc.dirty = true; return; } // 안 보일 땐 다시 안 그림
+  if (sc.drag) { sc.dirty = true; return; }
+  sc.dirty = false;
+  const keepX = $('#sc-body .gt-scroll')?.scrollLeft, keepY = $('#sc-body .gt-scroll')?.scrollTop;
+  const today = todayNum();
   const rows = state.stores.map(st => ({ st, n: dayNum(st.openDate) }));
   const pick = rows.filter(r => scFilter === 'all' || (scFilter === 'past' ? r.n != null && r.n < today : r.n == null || r.n >= today));
-  // 앞으로: 가까운 날부터, 미정은 맨 뒤 / 오픈한 매장: 최근부터
   pick.sort((a, b) => (a.n == null) - (b.n == null) || (scFilter === 'past' ? b.n - a.n : a.n - b.n) || String(a.st.code).localeCompare(String(b.st.code)));
   $('#sc-count').textContent = `${pick.length}개 매장`;
   body.innerHTML = '';
-  if (!pick.length) { body.append(h('p', { class: 'mut pad' }, scFilter === 'past' ? '아직 오픈한 매장이 없어요.' : '등록된 매장이 없어요. 매장 등록에서 먼저 넣어 주세요.')); return; }
-  let month = null;
-  for (const { st, n } of pick) {
-    const m = n == null ? '오픈일 미정' : `${st.openDate.slice(0, 4)}년 ${+st.openDate.slice(5, 7)}월`;
-    if (m !== month) { month = m; body.append(h('div', { class: 'sc-month' }, m)); }
-    const dd = scDday(n);
+  if (!pick.length) { body.append(h('p', { class: 'mut pad' }, scFilter === 'past' ? '아직 오픈한 매장이 없어요.' : "오픈 예정인 매장이 없어요. '매장 등록'에서 먼저 넣어 주세요.")); return; }
+  const [a, b] = scRange(pick.map(r => r.st)), days = b - a + 1, W = days * SC_DW;
+  const scroll = h('div', { class: 'gt-scroll' });
+  // 머리: 달 / 날짜·요일
+  const months = h('div', { class: 'gt-months', style: `width:${W}px` }), dline = h('div', { class: 'gt-days', style: `width:${W}px` });
+  for (let n = a; n <= b; n++) {
+    const d = new Date(n * 864e5), dd = d.getUTCDate(), wd = d.getUTCDay();
+    if (dd === 1 || n === a) { const end = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) / 864e5; months.append(h('div', { class: 'gt-month', style: `left:${(n - a) * SC_DW}px;width:${(Math.min(end, b + 1) - n) * SC_DW}px` }, h('span', {}, `${d.getUTCFullYear()}년 ${d.getUTCMonth() + 1}월`))); }
+    dline.append(h('div', { class: 'gt-day' + (wd === 0 ? ' sun' : wd === 6 ? ' sat' : '') + (n === today ? ' today' : '') }, h('b', {}, dd), h('i', {}, '일월화수목금토'[wd])));
+  }
+  scroll.append(h('div', { class: 'gt-head' }, h('div', { class: 'gt-lh gt-corner' }, '매장 · 부서'), h('div', {}, months, dline)));
+  // 주말·오늘 배경 (줄마다 같음)
+  const bg = `background-image:linear-gradient(90deg, transparent ${SC_DW - 1}px, #eee ${SC_DW - 1}px);background-size:${SC_DW}px 100%;width:${W}px`;
+  const weekend = [];
+  for (let n = a; n <= b; n++) { const wd = new Date(n * 864e5).getUTCDay(); if (wd === 0 || wd === 6) weekend.push(n); }
+  for (const { st, n: open } of pick) {
+    const dd = scDday(open), tasks = scTasksOf(st), lines = sc.lines.get(st.id) || {};
     const d = state.dwMap.get(st.id), fin = d && dwFinalNo(d);
     const pogs = state.pogs.filter(p => p.storeId === st.id || (st.code && String(p.storeCode || '').trim() === String(st.code).trim()));
-    const pFin = pogs.some(p => p.status === 'final');
-    const step = (label, cls, title, view) => h('button', { class: 'sc-step ' + cls, title, onclick: () => go(view) }, label);
-    const dwStep = !d?.latestNo ? step('도면 없음', '', '도면이 아직 안 올라왔어요', 'dw-up')
-      : d.latestExported || fin || d.status === 'final' ? step(`✓ 도면 ver.${fin || d.latestNo}`, 'ok', '도면을 내보냈어요', 'dw-online')
-      : step(`도면 작성 중 ver.${d.latestNo}`, 'mid', '도면을 올렸지만 아직 내보내지 않았어요', 'dw-up');
-    const pogStep = !pogs.length ? step('POG 없음', '', 'POG를 아직 안 가져왔어요', 'pog-make')
-      : pFin ? step('✓ POG 최종', 'ok', '최종 POG가 있어요', 'pog-online')
-      : step('POG 작성 중', 'mid', 'POG를 만드는 중이에요 (최종 내보내기 전)', 'pog-make');
-    let dateEl;
-    if (ed) {
-      dateEl = h('input', { type: 'date', value: st.openDate || '' });
-      dateEl.addEventListener('change', async () => {
-        await updateDoc(doc(db, 'stores', st.id), { openDate: dateEl.value, updatedAt: serverTimestamp(), updatedBy: me() });
-        toast('오픈일을 바꿨어요');
+    const chip = (label, cls, view) => h('button', { class: 'sc-step ' + cls, onclick: () => go(view) }, label);
+    const head = h('div', { class: 'gt-store' }, h('div', { class: 'gt-sname' },
+      h('span', { class: 'sc-dday ' + dd.c }, dd.t),
+      h('b', {}, storeName(st) || '(이름 없음)'), h('small', {}, `${st.code || ''}${st.openDate ? ` · 오픈 ${st.openDate}` : ''}`),
+      !d?.latestNo ? chip('도면 없음', '', 'dw-up') : (d.latestExported || fin) ? chip('✓ 도면', 'ok', 'dw-online') : chip('도면 작성 중', 'mid', 'dw-up'),
+      !pogs.length ? chip('POG 없음', '', 'pog-make') : pogs.some(p => p.status === 'final') ? chip('✓ POG 최종', 'ok', 'pog-online') : chip('POG 작성 중', 'mid', 'pog-make'),
+      SC_DEPTS.some(([k]) => scCan(k)) ? h('button', { class: 'btn ghost small', onclick: () => scEdit(st, { dept: SC_DEPTS.find(([k]) => scCan(k))[0], start: '', end: '' }) }, '+ 업무 추가') : null));
+    scroll.append(head);
+    for (const [dept, dname] of SC_DEPTS) {
+      const can = scCan(dept), mine = tasks.filter(t => t.dept === dept);
+      const dated = mine.filter(t => dayNum(t.start) != null).sort((x, y) => x.start.localeCompare(y.start)), undated = mine.filter(t => dayNum(t.start) == null);
+      // 겹치는 업무는 아래 칸으로
+      const laneEnd = [], lane = new Map();
+      for (const t of dated) { const s1 = dayNum(t.start), e1 = Math.max(s1, dayNum(t.end) ?? s1); let k = laneEnd.findIndex(x => x < s1); if (k < 0) k = laneEnd.length; laneEnd[k] = e1; lane.set(t, k); }
+      const H = Math.max(1, laneEnd.length) * 28 + 6;
+      const nameIn = h('input', { class: 'gt-who', value: lines[dept] || '', placeholder: can ? '담당자' : '', disabled: !can, title: can ? '담당자 이름' : '이 부서만 고칠 수 있어요' });
+      nameIn.addEventListener('change', async () => {
+        try { await setDoc(doc(db, 'schedules', st.id, 'schedLines', dept), { name: nameIn.value.trim(), updatedAt: serverTimestamp(), updatedBy: me() }); toast('담당자를 저장했어요'); }
+        catch (e) { toast('저장하지 못했어요: ' + (e.code || e.message)); }
       });
-    } else dateEl = h('span', {}, st.openDate || '-');
-    body.append(h('div', { class: 'sc-row' },
-      h('div', { class: 'sc-dday ' + dd.c }, dd.t),
-      h('div', { class: 'sc-date' }, dateEl),
-      h('div', { class: 'sc-name' }, h('b', {}, storeName(st) || '(이름 없음)'), h('small', {}, `매장코드 ${st.code || '-'}${d?.area ? ` · ${d.area}평` : ''}`)),
-      h('div', { class: 'sc-steps' }, dwStep, pogStep)));
+      const lh = h('div', { class: 'gt-lh' }, h('div', { class: 'gt-dept' }, h('i', { style: `background:${SC_COLOR[dept]}` }), dname), nameIn,
+        undated.length ? h('div', { class: 'gt-und' }, ...undated.map(t => h('button', { class: 'gt-uchip', title: '날짜 미정 · 눌러서 날짜 넣기', onclick: () => can ? scEdit(st, t) : toast('이 부서만 고칠 수 있어요') }, t.name))) : null);
+      const laneEl = h('div', { class: 'gt-lane' + (can ? ' can' : ''), style: bg + `;min-height:${H}px`, 'data-dept': dept });
+      for (const n of weekend) laneEl.append(h('div', { class: 'gt-we', style: `left:${(n - a) * SC_DW}px;width:${SC_DW}px` }));
+      if (today >= a && today <= b) laneEl.append(h('div', { class: 'gt-today', style: `left:${(today - a) * SC_DW + SC_DW / 2}px` }));
+      if (open != null && open >= a && open <= b) laneEl.append(h('div', { class: 'gt-open', style: `left:${(open - a) * SC_DW}px;width:${SC_DW}px` }));
+      for (const t of dated) {
+        const s1 = dayNum(t.start), e1 = Math.max(s1, dayNum(t.end) ?? s1);
+        const bar = h('div', { class: 'gt-bar' + (can ? ' can' : '') + (t.id === 'd8' ? ' open' : '') + ((e1 - s1 + 1) * SC_DW < t.name.length * 12 + 12 ? ' short' : ''), title: `${t.name} · ${SC_DEPT_NAME[t.dept]}\n${t.start}${t.end && t.end !== t.start ? ' ~ ' + t.end : ''}${can ? '\n끌면 옮기기 · 양 끝을 끌면 기간 · 누르면 고치기' : ''}`,
+          style: `left:${(s1 - a) * SC_DW + 1}px;width:${(e1 - s1 + 1) * SC_DW - 2}px;top:${lane.get(t) * 28 + 4}px;--bc:${SC_COLOR[t.dept]}` },
+          h('span', {}, t.name), can ? h('i', { class: 'gt-h l' }) : null, can ? h('i', { class: 'gt-h r' }) : null);
+        bar.addEventListener('pointerdown', e => scBarDrag(e, st, t, bar, can));
+        laneEl.append(bar);
+      }
+      if (can) laneEl.addEventListener('pointerdown', e => { if (e.target === laneEl || e.target.classList.contains('gt-we') || e.target.classList.contains('gt-open')) scNewDrag(e, st, dept, laneEl, a); });
+      scroll.append(h('div', { class: 'gt-row' }, lh, laneEl));
+    }
   }
+  body.append(scroll);
+  if (keepX != null) { scroll.scrollLeft = keepX; scroll.scrollTop = keepY; }
+  else scroll.scrollLeft = Math.max(0, (today - a - 7) * SC_DW); // 처음엔 일주일 전부터 보이게
 }
-$$('#sc-filter button').forEach(b => b.onclick = () => { scFilter = b.dataset.f; $$('#sc-filter button').forEach(x => x.classList.toggle('on', x === b)); renderSchedule(); });
+// 막대 끌기: 가운데 = 옮기기, 양 끝 = 기간. 거의 안 움직이면 누르기 = 고치기 창
+function scBarDrag(e, st, t, bar, can) {
+  if (e.button !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  const mode = e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'm';
+  const x0 = e.clientX, s0 = dayNum(t.start), e0 = Math.max(s0, dayNum(t.end) ?? s0), left0 = parseFloat(bar.style.left), w0 = parseFloat(bar.style.width);
+  let moved = false, ds = 0, de = 0;
+  sc.drag = true;
+  const mv = ev => {
+    if (!can) return;
+    const dx = (ev.clientX - x0) / ZM(), k = Math.round(dx / SC_DW);
+    if (Math.abs(dx) > 4) moved = true;
+    ds = mode === 'r' ? 0 : k; de = mode === 'l' ? 0 : k;
+    if (s0 + ds > e0 + de) { if (mode === 'l') ds = e0 - s0; else de = s0 - e0; }
+    bar.style.left = left0 + ds * SC_DW + 'px'; bar.style.width = w0 + (de - ds) * SC_DW + 'px';
+    bar.classList.add('drag');
+  };
+  const up = async () => {
+    removeEventListener('pointermove', mv); removeEventListener('pointerup', up); sc.drag = false;
+    if (!moved) { if (can) scEdit(st, t); else toast(`${SC_DEPT_NAME[t.dept]} 부서만 고칠 수 있어요`); if (sc.dirty) renderSchedule(); return; }
+    if (ds || de) await scSave(st, t, { start: dayStr(s0 + ds), end: dayStr(e0 + de) });
+    if (sc.dirty || !(ds || de)) renderSchedule();
+  };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+}
+// 빈 칸 끌기 = 그 기간으로 새 업무 (누르기만 하면 하루)
+function scNewDrag(e, st, dept, laneEl, a) {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  const r = laneEl.getBoundingClientRect(), z = ZM();
+  const dayAt = x => Math.max(0, Math.floor((x - r.left) / z / SC_DW));
+  const d0 = dayAt(e.clientX); let d1 = d0;
+  const ghost = h('div', { class: 'gt-bar ghost', style: `left:${d0 * SC_DW + 1}px;width:${SC_DW - 2}px;top:4px;--bc:${SC_COLOR[dept]}` });
+  laneEl.append(ghost); sc.drag = true;
+  const mv = ev => { d1 = dayAt(ev.clientX); const lo = Math.min(d0, d1), hi = Math.max(d0, d1); ghost.style.left = lo * SC_DW + 1 + 'px'; ghost.style.width = (hi - lo + 1) * SC_DW - 2 + 'px'; };
+  const up = () => {
+    removeEventListener('pointermove', mv); removeEventListener('pointerup', up); sc.drag = false; ghost.remove();
+    const lo = Math.min(d0, d1), hi = Math.max(d0, d1);
+    scEdit(st, { dept, start: dayStr(a + lo), end: dayStr(a + hi) });
+  };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+}
+$$('#sc-filter button').forEach(b => b.onclick = () => { scFilter = b.dataset.f; $$('#sc-filter button').forEach(x => x.classList.toggle('on', x === b)); sc.keep = null; $('#sc-body').innerHTML = ''; renderSchedule(); });
 
 function renderStores() {
   const body = $('#st-body'); if (!body) return;
@@ -6385,7 +6542,8 @@ function renderAccounts() {
   // 부서(레벨)별로 나열 + 검색·부서 거르기 (사용자)
   const lvOf = r => LEVELS[r.level] ? r.level : 'none';
   const ord = k => { const i = ACC_ORDER.indexOf(k); return i < 0 ? 99 : i; };
-  const all = [...state.roles].sort((a, b) => ord(lvOf(a)) - ord(lvOf(b)) || (a.name || '').localeCompare(b.name || '', 'ko') || a.id.localeCompare(b.id));
+  // 삭제한(접속 막은) 계정은 목록에서 아예 뺌 (사용자)
+  const all = state.roles.filter(r => r.level !== 'blocked').sort((a, b) => ord(lvOf(a)) - ord(lvOf(b)) || (a.name || '').localeCompare(b.name || '', 'ko') || a.id.localeCompare(b.id));
   renderAccFilter(all.map(lvOf));
   const q = norm($('#acc-search')?.value || ''), f = accFilter;
   const rows = all.filter(r => (f === 'all' || lvOf(r) === f) && (!q || norm(`${r.id} ${r.name || ''} ${LEVELS[lvOf(r)]} ${r.prefix || ''}`).includes(q)));
@@ -6420,14 +6578,15 @@ function renderAccounts() {
           if (!confirm(`${r.id}(으)로 비밀번호 재설정 메일을 보낼까요?`)) return;
           try { await sendPasswordResetEmail(auth, r.id); toast('비밀번호 재설정 메일을 보냈어요'); } catch (e) { alert('보내지 못했어요: ' + (e.code || e.message)); }
         } }, '비밀번호 재설정 메일'),
-        r.id === me ? null : r.level === 'blocked' ? null : h('button', { class: 'btn ghost danger small', onclick: async () => {
-          if (!confirm(`'${r.id}' 계정의 접속을 막을까요?\n이 계정으로 로그인해도 아무것도 볼 수 없어요. 다시 쓰게 하려면 레벨을 다시 고르면 돼요.\n(로그인 계정 자체를 완전히 지우는 건 Firebase 콘솔에서만 돼요)`)) return;
-          try { await updateDoc(doc(db, 'roles', r.id), { level: 'blocked', updatedAt: serverTimestamp(), updatedBy: me }); toast('접속을 막았어요'); } catch (e) { toast('저장 실패: ' + e.message); }
-        } }, '삭제 (접속 막기)'))));
+        // 삭제 = roles 문서를 지움 → 목록에서 빠지고 아무것도 못 봄(권한 없음). 수출서류 사이트 권한(ex)도 같이 없어짐 (사용자: 아예 빼줘)
+        r.id === me ? null : h('button', { class: 'btn ghost danger small', onclick: async () => {
+          if (!confirm(`'${r.id}' 계정을 삭제할까요?\n목록에서 빠지고, 이 계정으로 로그인해도 아무것도 볼 수 없어요 (수출서류 사이트 권한도 없어져요).\n다시 쓰게 하려면 위에서 같은 이메일로 '계정 만들기'를 하면 돼요.`)) return;
+          try { await deleteDoc(doc(db, 'roles', r.id)); toast('계정을 삭제했어요'); } catch (e) { toast('삭제 실패: ' + e.message); }
+        } }, '삭제'))));
   });
 }
 // 계정 목록 부서 순서 · 거르기 (사용자)
-const ACC_ORDER = ['admin', 'global', 'pog', 'vmd', 'buyer', 'finder', 'editor', 'none', 'blocked'];
+const ACC_ORDER = ['admin', 'global', 'pog', 'vmd', 'interior', 'buyer', 'finder', 'editor', 'none', 'blocked'];
 let accFilter = 'all';
 function renderAccFilter(levels) {
   const box = $('#acc-filter'); if (!box) return;

@@ -20,7 +20,7 @@ service firebase.storage {
     }
     // 도면 파일: VMD팀(원본), 글로벌사업부(영문본)
     match /drawings/{rest=**} {
-      allow write: if can(['admin', 'vmd', 'global', 'editor']);
+      allow write: if can(['admin', 'vmd', 'interior', 'global', 'editor']);
     }
   }
 }
