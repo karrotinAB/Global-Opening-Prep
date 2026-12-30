@@ -3865,6 +3865,8 @@ const SC_DEPTS = [['global', '글사부'], ['vmd', 'VMD'], ['interior', '인테�
 const SC_DEPT_NAME = Object.fromEntries(SC_DEPTS);
 const SC_DEFAULT = [['d1', '레이아웃 작업', 'interior'], ['d2', '품목도면 작업', 'vmd'], ['d3', 'POG 작업', 'pog'], ['d4', '패킹', 'mgmt'], ['d5', '출고', 'mgmt'], ['d6', '출항', 'global'], ['d7', '배송중', 'global'], ['d8', '오픈', 'global']];
 const SC_COLOR = { global: '#f7931e', vmd: '#3d8bd9', interior: '#8a63c9', pog: '#2f9e5a', mgmt: '#7a7a7a' };
+// 막대 글자 폭 어림 (12px 글씨: 한글 12, 그 밖 7)
+const scTextW = t => [...String(t || '')].reduce((w, c) => w + (/[\u3131-\uD7A3]/.test(c) ? 12 : /\s/.test(c) ? 4 : 7), 0);
 const SC_NO_WHO = ['pog', 'mgmt']; // 담당자 칸 없는 줄 (사용자: POG·관리부)
 const SC_DW = 24; // 하루 폭 (px)
 const sc = { tasks: new Map(), lines: new Map(), loaded: false };
@@ -3995,8 +3997,11 @@ function renderSchedule() {
       const can = scCan(dept), mine = tasks.filter(t => t.dept === dept);
       const dated = mine.filter(t => dayNum(t.start) != null).sort((x, y) => x.start.localeCompare(y.start)), undated = mine.filter(t => dayNum(t.start) == null);
       // 겹치는 업무는 아래 칸으로
+      // 글이 막대에 안 들어가면: 막대가 3일 이상이면 막대 안에 '…'로, 더 짧으면 막대 오른쪽에 쓰고 그 글자 자리까지 차지한 것으로 봐서 옆 업무와 안 겹치게 아래 칸으로 (사용자: 글씨가 겹침)
+      const outside = new Map();
+      for (const t of dated) { const s1 = dayNum(t.start), e1 = Math.max(s1, dayNum(t.end) ?? s1), wpx = (e1 - s1 + 1) * SC_DW, tpx = scTextW(t.name) + 14; outside.set(t, wpx < tpx && wpx < SC_DW * 3 ? Math.ceil((scTextW(t.name) + 10) / SC_DW) : 0); }
       const laneEnd = [], lane = new Map();
-      for (const t of dated) { const s1 = dayNum(t.start), e1 = Math.max(s1, dayNum(t.end) ?? s1); let k = laneEnd.findIndex(x => x < s1); if (k < 0) k = laneEnd.length; laneEnd[k] = e1; lane.set(t, k); }
+      for (const t of dated) { const s1 = dayNum(t.start), e1 = Math.max(s1, dayNum(t.end) ?? s1) + outside.get(t); let k = laneEnd.findIndex(x => x < s1); if (k < 0) k = laneEnd.length; laneEnd[k] = e1; lane.set(t, k); }
       const H = Math.max(1, laneEnd.length) * 28 + 6;
       const nameIn = h('input', { class: 'gt-who', value: lines[dept] || '', placeholder: can ? '담당자' : '', disabled: !can, title: can ? '담당자 이름' : '이 부서만 고칠 수 있어요' });
       nameIn.addEventListener('change', async () => {
@@ -4011,7 +4016,7 @@ function renderSchedule() {
       if (open != null && open >= a && open <= b) laneEl.append(h('div', { class: 'gt-open', style: `left:${(open - a) * SC_DW}px;width:${SC_DW}px` }));
       for (const t of dated) {
         const s1 = dayNum(t.start), e1 = Math.max(s1, dayNum(t.end) ?? s1);
-        const bar = h('div', { class: 'gt-bar' + (can ? ' can' : '') + (t.id === 'd8' ? ' open' : '') + ((e1 - s1 + 1) * SC_DW < t.name.length * 12 + 12 ? ' short' : ''), title: `${t.name} · ${SC_DEPT_NAME[t.dept]}\n${t.start}${t.end && t.end !== t.start ? ' ~ ' + t.end : ''}${can ? '\n끌면 옮기기 · 양 끝을 끌면 기간 · 누르면 고치기' : ''}`,
+        const bar = h('div', { class: 'gt-bar' + (can ? ' can' : '') + (t.id === 'd8' ? ' open' : '') + (outside.get(t) ? ' short' : ''), title: `${t.name} · ${SC_DEPT_NAME[t.dept]}\n${t.start}${t.end && t.end !== t.start ? ' ~ ' + t.end : ''}${can ? '\n끌면 옮기기 · 양 끝을 끌면 기간 · 누르면 고치기' : ''}`,
           style: `left:${(s1 - a) * SC_DW + 1}px;width:${(e1 - s1 + 1) * SC_DW - 2}px;top:${lane.get(t) * 28 + 4}px;--bc:${t.id === 'd7' || t.name === '배송중' ? '#9a9a9a' : SC_COLOR[t.dept]}` },
           h('span', {}, t.name), can ? h('i', { class: 'gt-h l' }) : null, can ? h('i', { class: 'gt-h r' }) : null);
         bar.addEventListener('pointerdown', e => scBarDrag(e, st, t, bar, can));

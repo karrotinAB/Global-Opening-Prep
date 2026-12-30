@@ -1223,16 +1223,18 @@ body.pfit .pages .page-block { scroll-snap-align: start; scroll-margin-top: 12px
 .gt-dept i { width: 9px; height: 9px; border-radius: 50%; }
 .gt-who { width: 100%; box-sizing: border-box; margin-top: 3px; font: inherit; font-size: 12px; padding: 2px 6px; border: 1px solid #e3e3e3; border-radius: 5px; }
 .gt-who:disabled { background: none; border-color: transparent; color: #555; }
-.gt-und { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
-.gt-uchip { font: inherit; font-size: 11px; padding: 1px 7px; border: 1px dashed #bbb; border-radius: 999px; background: #fff; color: #666; cursor: pointer; }
-.gt-uchip::before { content: '미정 · '; color: #aaa; }
+.gt-und { display: flex; flex-wrap: wrap; gap: 0 2px; margin-top: 4px; }
+/* 날짜 없는 업무 = 글자만, 옆으로 (사용자: '미정' 칩 뺌) */
+.gt-uchip { font: inherit; font-size: 11.5px; padding: 0; border: 0; background: none; color: #555; cursor: pointer; }
+.gt-uchip:hover { color: var(--or-d, #d97a00); text-decoration: underline; }
+.gt-uchip:not(:last-child)::after { content: ','; color: #999; margin-right: 2px; }
 .gt-lane { position: relative; flex: none; min-height: 34px; }
 .gt-lane.can { cursor: crosshair; }
 .gt-we { position: absolute; top: 0; bottom: 0; background: #f6f6f6; pointer-events: none; }
 .gt-lane .gt-open { position: absolute; top: 0; bottom: 0; background: rgba(214, 21, 24, .12); border-left: 2px solid #d61518; box-sizing: border-box; }
 .gt-today { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed #d61518; pointer-events: none; z-index: 1; }
 .gt-bar { position: absolute; height: 24px; box-sizing: border-box; border-radius: 5px; background: color-mix(in srgb, var(--bc) 22%, #fff); border: 1px solid var(--bc); color: #222; font-size: 12px; line-height: 22px; padding: 0 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; z-index: 2; cursor: pointer; user-select: none; touch-action: none; }
-.gt-bar span { pointer-events: none; }
+.gt-bar span { pointer-events: none; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gt-bar.can { cursor: grab; } .gt-bar.drag { cursor: grabbing; box-shadow: 0 3px 10px rgba(0,0,0,.25); z-index: 4; }
 .gt-bar.open { background: #d61518; border-color: #d61518; color: #fff; font-weight: 700; }
 .gt-bar.ghost { opacity: .6; border-style: dashed; pointer-events: none; }
@@ -1245,5 +1247,5 @@ body.pfit .pages .page-block { scroll-snap-align: start; scroll-margin-top: 12px
 .sc-ed-dates { display: flex; gap: 10px; } .sc-ed-dates label { flex: 1; }
 @media (max-width: 700px) { .gt-lh { width: 120px; } .gt-month span { left: 128px; } .sc-wrap { margin: 8px; padding: 14px; } }
 .gt-bar.short { overflow: visible; }
-.gt-bar.short span { position: absolute; left: calc(100% + 4px); top: 0; color: #333; font-weight: 600; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
+.gt-bar.short span { position: absolute; left: calc(100% + 4px); top: 0; overflow: visible; color: #333; font-weight: 600; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
 .gt-bar.open.short span { color: #d61518; }
