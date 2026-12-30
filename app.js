@@ -3957,9 +3957,10 @@ function renderSchedule() {
   sc.dirty = false;
   const keepX = $('#sc-body .gt-scroll')?.scrollLeft, keepY = $('#sc-body .gt-scroll')?.scrollTop;
   const today = todayNum();
-  const rows = state.stores.map(st => ({ st, n: dayNum(st.openDate) }));
-  const pick = rows.filter(r => scFilter === 'all' || (scFilter === 'past') === stOpened(r.st));
-  pick.sort((a, b) => (a.n == null) - (b.n == null) || (scFilter === 'past' ? (b.n ?? 0) - (a.n ?? 0) : a.n - b.n) || String(a.st.code).localeCompare(String(b.st.code)));
+  // 오픈이 급한 순 (사용자): 기준 = 차트의 '오픈' 막대 날짜(옮겼으면 그 날짜, 아니면 오픈 예상일). 오픈한 매장은 최근 오픈 먼저, 날짜 없는 매장은 맨 뒤
+  const rows = state.stores.map(st => { const o = scTasksOf(st).find(t => t.id === 'd8'); return { st, n: dayNum(o?.start || st.openDate), done: stOpened(st) }; });
+  const pick = rows.filter(r => scFilter === 'all' || (scFilter === 'past') === r.done);
+  pick.sort((a, b) => a.done - b.done || (a.n == null) - (b.n == null) || (a.done ? (b.n ?? 0) - (a.n ?? 0) : a.n - b.n) || String(a.st.code).localeCompare(String(b.st.code)));
   $('#sc-count').textContent = `${pick.length}개 매장`;
   body.innerHTML = '';
   if (!pick.length) { body.append(h('p', { class: 'mut pad' }, scFilter === 'past' ? '아직 오픈한 매장이 없어요.' : "오픈 예정인 매장이 없어요. '매장 등록'에서 먼저 넣어 주세요.")); return; }
