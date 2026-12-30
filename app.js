@@ -3863,7 +3863,7 @@ function deleteStoreAll(st) {
    글로벌사업부·관리자는 모두, VMD·인테리어·POG팀은 자기 부서 줄만 (규칙도 같음) */
 const SC_DEPTS = [['global', '글사부'], ['vmd', 'VMD'], ['interior', '인테리어'], ['pog', 'POG'], ['mgmt', '관리부']];
 const SC_DEPT_NAME = Object.fromEntries(SC_DEPTS);
-const SC_DEFAULT = [['d1', '레이아웃 작업', 'interior'], ['d2', '품목도면 작업', 'vmd'], ['d3', 'POG 작업', 'pog'], ['d4', '패킹', 'mgmt'], ['d5', '출고', 'global'], ['d6', '출항', 'global'], ['d7', '배송중', 'global'], ['d8', '오픈', 'global']];
+const SC_DEFAULT = [['d1', '레이아웃 작업', 'interior'], ['d2', '품목도면 작업', 'vmd'], ['d3', 'POG 작업', 'pog'], ['d4', '패킹', 'mgmt'], ['d5', '출고', 'mgmt'], ['d6', '출항', 'global'], ['d7', '배송중', 'global'], ['d8', '오픈', 'global']];
 const SC_COLOR = { global: '#f7931e', vmd: '#3d8bd9', interior: '#8a63c9', pog: '#2f9e5a', mgmt: '#7a7a7a' };
 const SC_NO_WHO = ['pog', 'mgmt']; // 담당자 칸 없는 줄 (사용자: POG·관리부)
 const SC_DW = 24; // 하루 폭 (px)
