@@ -3843,7 +3843,7 @@ function deleteStoreAll(st) {
    글로벌사업부·관리자는 모두, VMD·인테리어·POG팀은 자기 부서 줄만 (규칙도 같음) */
 const SC_DEPTS = [['global', '글사부'], ['vmd', 'VMD'], ['interior', '인테리어'], ['pog', 'POG'], ['mgmt', '관리부']];
 const SC_DEPT_NAME = Object.fromEntries(SC_DEPTS);
-const SC_DEFAULT = [['d1', '레이아웃 작업', 'interior'], ['d2', '품목도면 작업', 'vmd'], ['d3', 'POG 작업', 'pog'], ['d4', '패킹', 'mgmt'], ['d5', '출고', 'mgmt'], ['d6', '출항', 'global'], ['d7', '이동', 'global'], ['d8', '오픈', 'global']];
+const SC_DEFAULT = [['d1', '레이아웃 작업', 'interior'], ['d2', '품목도면 작업', 'vmd'], ['d3', 'POG 작업', 'pog'], ['d4', '패킹', 'mgmt'], ['d5', '출고', 'global'], ['d6', '출항', 'global'], ['d7', '배송중', 'global'], ['d8', '오픈', 'global']];
 const SC_COLOR = { global: '#f7931e', vmd: '#3d8bd9', interior: '#8a63c9', pog: '#2f9e5a', mgmt: '#7a7a7a' };
 const SC_DW = 24; // 하루 폭 (px)
 const sc = { tasks: new Map(), lines: new Map(), loaded: false };
@@ -3877,7 +3877,7 @@ function subSchedule() {
 function scTasksOf(st) {
   const saved = sc.tasks.get(st.id) || new Map(), out = [];
   SC_DEFAULT.forEach(([id, name, dept], i) => { if (!saved.has(id)) out.push({ id, name, dept, start: id === 'd8' ? st.openDate || '' : '', end: id === 'd8' ? st.openDate || '' : '', order: i, virtual: true }); });
-  for (const t of saved.values()) if (!t.deleted) out.push(t);
+  for (const t of saved.values()) if (!t.deleted) out.push(t.id === 'd7' && t.name === '이동' ? { ...t, name: '배송중' } : t); // '이동' → '배송중' (사용자)
   return out.sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
 }
 async function scSave(st, t, patch) {
@@ -3987,7 +3987,7 @@ function renderSchedule() {
       for (const t of dated) {
         const s1 = dayNum(t.start), e1 = Math.max(s1, dayNum(t.end) ?? s1);
         const bar = h('div', { class: 'gt-bar' + (can ? ' can' : '') + (t.id === 'd8' ? ' open' : '') + ((e1 - s1 + 1) * SC_DW < t.name.length * 12 + 12 ? ' short' : ''), title: `${t.name} · ${SC_DEPT_NAME[t.dept]}\n${t.start}${t.end && t.end !== t.start ? ' ~ ' + t.end : ''}${can ? '\n끌면 옮기기 · 양 끝을 끌면 기간 · 누르면 고치기' : ''}`,
-          style: `left:${(s1 - a) * SC_DW + 1}px;width:${(e1 - s1 + 1) * SC_DW - 2}px;top:${lane.get(t) * 28 + 4}px;--bc:${SC_COLOR[t.dept]}` },
+          style: `left:${(s1 - a) * SC_DW + 1}px;width:${(e1 - s1 + 1) * SC_DW - 2}px;top:${lane.get(t) * 28 + 4}px;--bc:${t.id === 'd7' || t.name === '배송중' ? '#9a9a9a' : SC_COLOR[t.dept]}` },
           h('span', {}, t.name), can ? h('i', { class: 'gt-h l' }) : null, can ? h('i', { class: 'gt-h r' }) : null);
         bar.addEventListener('pointerdown', e => scBarDrag(e, st, t, bar, can));
         laneEl.append(bar);
