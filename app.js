@@ -3865,6 +3865,7 @@ const SC_DEPTS = [['global', '글사부'], ['vmd', 'VMD'], ['interior', '인테�
 const SC_DEPT_NAME = Object.fromEntries(SC_DEPTS);
 const SC_DEFAULT = [['d1', '레이아웃 작업', 'interior'], ['d2', '품목도면 작업', 'vmd'], ['d3', 'POG 작업', 'pog'], ['d4', '패킹', 'mgmt'], ['d5', '출고', 'global'], ['d6', '출항', 'global'], ['d7', '배송중', 'global'], ['d8', '오픈', 'global']];
 const SC_COLOR = { global: '#f7931e', vmd: '#3d8bd9', interior: '#8a63c9', pog: '#2f9e5a', mgmt: '#7a7a7a' };
+const SC_NO_WHO = ['pog', 'mgmt']; // 담당자 칸 없는 줄 (사용자: POG·관리부)
 const SC_DW = 24; // 하루 폭 (px)
 const sc = { tasks: new Map(), lines: new Map(), loaded: false };
 let scFilter = 'next';
@@ -4002,7 +4003,7 @@ function renderSchedule() {
         try { await setDoc(doc(db, 'schedules', st.id, 'schedLines', dept), { name: nameIn.value.trim(), updatedAt: serverTimestamp(), updatedBy: me() }); toast('담당자를 저장했어요'); }
         catch (e) { toast('저장하지 못했어요: ' + (e.code || e.message)); }
       });
-      const lh = h('div', { class: 'gt-lh' }, h('div', { class: 'gt-dept' }, h('i', { style: `background:${SC_COLOR[dept]}` }), dname), nameIn,
+      const lh = h('div', { class: 'gt-lh' }, h('div', { class: 'gt-dept' }, h('i', { style: `background:${SC_COLOR[dept]}` }), dname), SC_NO_WHO.includes(dept) ? null : nameIn,
         undated.length ? h('div', { class: 'gt-und' }, ...undated.map(t => h('button', { class: 'gt-uchip', title: '날짜 미정 · 눌러서 날짜 넣기', onclick: () => can ? scEdit(st, t) : toast('이 부서만 고칠 수 있어요') }, t.name))) : null);
       const laneEl = h('div', { class: 'gt-lane' + (can ? ' can' : ''), style: bg + `;min-height:${H}px`, 'data-dept': dept });
       for (const n of weekend) laneEl.append(h('div', { class: 'gt-we', style: `left:${(n - a) * SC_DW}px;width:${SC_DW}px` }));
