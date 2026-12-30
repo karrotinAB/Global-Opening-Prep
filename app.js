@@ -3863,7 +3863,7 @@ function deleteStoreAll(st) {
    글로벌사업부·관리자는 모두, VMD·인테리어·POG팀은 자기 부서 줄만 (규칙도 같음) */
 const SC_DEPTS = [['global', '글사부'], ['vmd', 'VMD'], ['interior', '인테리어'], ['pog', 'POG'], ['mgmt', '관리부']];
 const SC_DEPT_NAME = Object.fromEntries(SC_DEPTS);
-const SC_DEFAULT = [['d1', '레이아웃 작업', 'interior'], ['d2', '품목도면 작업', 'vmd'], ['d3', 'POG 작업', 'pog'], ['d4', '패킹', 'mgmt'], ['d5', '출고', 'mgmt'], ['d6', '출항', 'global'], ['d7', '배송중', 'global'], ['d8', '오픈', 'global']];
+const SC_DEFAULT = [['d1', '레이아웃 작업', 'interior'], ['d2', '품목도면 작업', 'vmd'], ['d3', 'POG 작업', 'pog'], ['d4', '패킹', 'mgmt'], ['d5', '출고', 'mgmt'], ['d9', '주문 넣기', 'global'], ['d6', '출항', 'global'], ['d8', '오픈', 'global']]; // '배송중'(d7)은 뺌 (사용자)
 const SC_COLOR = { global: '#f7931e', vmd: '#3d8bd9', interior: '#8a63c9', pog: '#2f9e5a', mgmt: '#7a7a7a' };
 // 막대 글자 폭 어림 (12px 글씨: 한글 12, 그 밖 7)
 const scTextW = t => [...String(t || '')].reduce((w, c) => w + (/[\u3131-\uD7A3]/.test(c) ? 12 : /\s/.test(c) ? 4 : 7), 0);
@@ -3903,7 +3903,7 @@ function subSchedule() {
 function scTasksOf(st) {
   const saved = sc.tasks.get(st.id) || new Map(), out = [];
   SC_DEFAULT.forEach(([id, name, dept], i) => { if (!saved.has(id)) out.push({ id, name, dept, start: id === 'd8' ? st.openDate || '' : '', end: id === 'd8' ? st.openDate || '' : '', order: i, virtual: true }); });
-  for (const t of saved.values()) if (!t.deleted) out.push(t.id === 'd7' && t.name === '이동' ? { ...t, name: '배송중' } : t); // '이동' → '배송중' (사용자)
+  for (const t of saved.values()) if (!t.deleted && t.id !== 'd7') out.push(t); // 예전 기본 업무 '이동/배송중'(d7)은 안 보임 (사용자)
   return out.sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
 }
 async function scSave(st, t, patch) {
