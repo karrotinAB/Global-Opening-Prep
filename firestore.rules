@@ -2,7 +2,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // 계정 레벨: roles/{이메일} 문서의 level
-    //   admin(관리자) | pog(POG팀) | vmd(VMD팀) | global(글로벌사업부) | buyer(바이어) | finder(제품 찾기만)
+    //   admin(관리자) | pog(POG팀) | vmd(VMD팀) | interior(인테리어팀: VMD팀과 같은 권한) | global(글로벌사업부) | buyer(바이어) | finder(제품 찾기만)
     //   editor = 예전 '편집' 레벨 (모든 편집 가능, 새로 지정은 안 함)
     // 문서가 없는 계정은 'none' = 아무것도 못 봄 (사이트 계정 관리에서 만든 계정만 씀). 'blocked' = 관리자가 접속을 막음
     function signedIn() { return request.auth != null && request.auth.token.email != null; }
@@ -13,10 +13,10 @@ service cloud.firestore {
     }
     function hasLevel(levels) { return signedIn() && level() in levels; }
     // 내부 직원: 초안까지 모두 볼 수 있음. 바이어·매장 계정은 최종본만
-    function staff() { return hasLevel(['admin', 'pog', 'vmd', 'global', 'editor']); }
+    function staff() { return hasLevel(['admin', 'pog', 'vmd', 'interior', 'global', 'editor']); }
     // 바이어: roles 문서의 prefix(매장코드 앞 4자리)와 storePrefix가 같은 최종본만
     function myPrefix() { return get(/databases/$(database)/documents/roles/$(myEmail())).data.get('prefix', '#'); }
-    function anyLevel() { return hasLevel(['admin', 'pog', 'vmd', 'global', 'buyer', 'finder', 'editor']); } // 레벨을 받은(막히지 않은) 계정
+    function anyLevel() { return hasLevel(['admin', 'pog', 'vmd', 'interior', 'global', 'buyer', 'finder', 'editor']); } // 레벨을 받은(막히지 않은) 계정
     function seeFinal(d) { return anyLevel() && d.status == 'final' && (level() != 'buyer' || d.get('storePrefix', '') == myPrefix()); }
 
     // 수출서류 아카이빙 사이트(ExportDocumentArchive) 권한: roles 문서의 ex
@@ -33,7 +33,7 @@ service cloud.firestore {
     match /roles/{email} {
       allow read: if signedIn() && (email == myEmail() || hasLevel(['admin']) || exOk(['admin']));
       allow write: if hasLevel(['admin'])
-                   && (request.resource == null || (request.resource.data.level in ['admin', 'pog', 'vmd', 'global', 'buyer', 'finder', 'blocked', 'none']
+                   && (request.resource == null || (request.resource.data.level in ['admin', 'pog', 'vmd', 'interior', 'global', 'buyer', 'finder', 'blocked', 'none']
                        && request.resource.data.get('prefix', '').matches('^[0-9A-Za-z]{0,4}$') && exValid(request.resource.data)));
       // 수출서류 사이트 관리자: ex(이 사이트 권한)만 바꾸거나, Global POG 권한 없는(level none) 계정을 새로 만듦
       allow create: if exOk(['admin']) && request.resource.data.level == 'none' && exValid(request.resource.data)
@@ -67,7 +67,7 @@ service cloud.firestore {
     function drawingFinal(id) { return seeFinal(get(/databases/$(database)/documents/drawings/$(id)).data); }
     match /drawings/{drawingId} {
       allow read: if staff() || seeFinal(resource.data);
-      allow write: if hasLevel(['admin', 'vmd', 'editor']);
+      allow write: if hasLevel(['admin', 'vmd', 'interior', 'editor']);
       match /translations/{rest=**} {
         allow read: if staff() || drawingFinal(drawingId);
         allow write: if hasLevel(['admin', 'global', 'editor']);
@@ -75,8 +75,8 @@ service cloud.firestore {
       // 수정 기록: 고치는 사람(VMD팀·글로벌사업부)이 남기고 직원이 읽음. 고치거나 지울 수 없음
       match /logs/{logId} {
         allow read: if staff();
-        allow create: if hasLevel(['admin', 'vmd', 'global', 'editor']) && request.resource.data.by == myEmail();
-        allow delete: if hasLevel(['admin', 'vmd', 'editor']); // 도면을 지울 때 기록도 함께
+        allow create: if hasLevel(['admin', 'vmd', 'interior', 'global', 'editor']) && request.resource.data.by == myEmail();
+        allow delete: if hasLevel(['admin', 'vmd', 'interior', 'editor']); // 도면을 지울 때 기록도 함께
       }
       // 도면 번호 (온라인 도면 🔢, POG 페이지 순서용): 직원 모두 매기고 읽음
       match /seq/{vId} {
@@ -84,7 +84,7 @@ service cloud.firestore {
       }
       match /{sub}/{rest=**} {
         allow read: if sub != 'logs' && sub != 'seq' && (staff() || drawingFinal(drawingId));
-        allow write: if sub != 'translations' && sub != 'logs' && sub != 'seq' && hasLevel(['admin', 'vmd', 'editor']);
+        allow write: if sub != 'translations' && sub != 'logs' && sub != 'seq' && hasLevel(['admin', 'vmd', 'interior', 'editor']);
       }
     }
 
@@ -114,6 +114,23 @@ service cloud.firestore {
     }
     match /calcSettings/{id} {
       allow read, write: if hasLevel(['admin', 'global', 'editor']);
+    }
+    // 매장 오픈 스케줄 (간트 차트): 직원 모두 봄. 글로벌사업부·관리자는 모두 고치고, VMD·인테리어·POG팀은 자기 부서 줄(dept)만
+    function myDept() { let l = level(); return l in ['vmd', 'interior', 'pog'] ? l : '#'; }
+    function schedAll() { return hasLevel(['admin', 'global', 'editor']); }
+    match /{path=**}/schedTasks/{id} { allow read: if staff(); }
+    match /{path=**}/schedLines/{id} { allow read: if staff(); }
+    match /schedules/{storeId} {
+      allow read: if staff();
+      allow write: if schedAll();
+      match /schedLines/{dept} {
+        allow write: if schedAll() || (staff() && dept == myDept());
+      }
+      match /schedTasks/{id} {
+        allow create: if schedAll() || (staff() && request.resource.data.dept == myDept());
+        allow update: if schedAll() || (staff() && resource.data.dept == myDept() && request.resource.data.dept == myDept());
+        allow delete: if schedAll() || (staff() && resource.data.dept == myDept());
+      }
     }
     // 매장 등록: 직원은 보기, 등록·수정은 글로벌사업부, 삭제는 관리자만
     match /stores/{id} {
