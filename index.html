@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261230c">
+<link rel="stylesheet" href="style.css?v=20261230e">
 </head>
 <body>
 
@@ -251,10 +251,11 @@
         <input name="partner" placeholder="파트너 이름" required autocomplete="off">
         <input name="branch" placeholder="지점 이름" required autocomplete="off">
         <label class="st-date">오픈 예상일 <input name="open" type="date"></label>
+        <select name="opened" class="st-open"><option value="plan">오픈 예정</option><option value="open">오픈 완료</option></select>
         <button class="btn primary">등록</button>
       </form>
       <table class="gl-table st-table">
-        <thead><tr><th>매장코드</th><th>파트너 이름</th><th>지점 이름</th><th>오픈 예상일</th><th>도면</th><th>POG</th><th></th></tr></thead>
+        <thead><tr><th>매장코드</th><th>파트너 이름</th><th>지점 이름</th><th>오픈 예상일</th><th>상태</th><th>도면</th><th>POG</th><th></th></tr></thead>
         <tbody id="st-body"></tbody>
       </table>
     </div>
@@ -535,6 +536,6 @@
 <div class="copyright" aria-label="저작권">© 2026 Karrot in AB</div>
 
 <!-- 파일을 고치면 ?v= 숫자도 바꿀 것 (브라우저가 예전 파일을 쓰지 않도록) -->
-<script type="module" src="app.js?v=20261230c"></script>
+<script type="module" src="app.js?v=20261230e"></script>
 </body>
 </html>

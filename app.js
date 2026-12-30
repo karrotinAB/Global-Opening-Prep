@@ -256,7 +256,7 @@ function startListeners() {
   subSchedule();
   unsubs.push(onSnapshot(collection(db, 'stores'), s => {
     state.stores = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.code).localeCompare(String(b.code)));
-    renderStores(); renderSchedule(); renderDwList(); if (tr.pog) subTrDw(); fillPrefixes();
+    renderStores(); renderSchedule(); renderDwList(); renderPogList(); renderOnlineList(); renderTrList(); renderFxdList(); if (tr.pog) subTrDw(); fillPrefixes();
   }, e => toast('매장 목록을 읽지 못했어요: ' + e.code)));
   unsubs.push(onSnapshot(collection(db, 'drawings'), s => {
     state.dwMap = new Map(s.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
@@ -1769,12 +1769,32 @@ function pogListItem(p, active, onClick) {
     h('div', { class: 'pi-sub' }, `${p.storeName || ''} ${p.storeCode ? '· ' + p.storeCode : ''}`),
     h('div', { class: 'pi-sub' }, `매대 ${p.fixtureCount || 0}개 · ${fmtDate(p.createdAt)}${p.manager ? ' · ' + p.manager : ''}`));
 }
+// 목록을 '오픈 예정' / '오픈 완료' 두 묶음으로 나눔 (사용자). 매장 등록의 상태(stOpened)로, 매장을 못 찾으면 예정 쪽. 바이어는 매장 목록을 못 읽어서 나누지 않음
+const pogStore = p => state.stores.find(s => (p.storeId && s.id === p.storeId) || (p.storeCode && String(s.code) === String(p.storeCode)));
+// Korea-Store-Prep처럼 칸 제목에 외계인 그림, 누르면 펼치고 접음 (오픈 예정은 처음에 펼침, 오픈 완료는 접힘, 브라우저에 기억 `openGrp`).
+// 찾는 중이거나 지금 연 것(.on)이 든 칸은 저절로 펼침
+const openGrp = (() => { try { return JSON.parse(localStorage.getItem('openGrp') || '{}'); } catch { return {}; } })();
+function appendOpenGroups(list, rows, storeOf, item, q = '') {
+  if (!isStaff()) { rows.forEach(r => list.append(item(r))); return; }
+  const plan = [], done = [];
+  rows.forEach(r => { const st = storeOf(r); (st && stOpened(st) ? done : plan).push(r); });
+  for (const [k, t, rs, def] of [['plan', '오픈 예정', plan, true], ['done', '오픈 완료', done, false]]) {
+    if (!rs.length) continue;
+    const els = rs.map(item);
+    const open = !!q || (openGrp[k] ?? def) || els.some(e => e.classList?.contains('on'));
+    const box = h('div', { class: 'pl-gbox' + (open ? '' : ' hidden') }, ...els), arrow = h('span', { class: 'pl-arrow' }, open ? '▾' : '▸');
+    list.append(h('div', { class: 'pl-group ' + k, title: '눌러서 펼치기 · 접기', onclick: () => {
+      const hid = box.classList.toggle('hidden'); arrow.textContent = hid ? '▸' : '▾';
+      openGrp[k] = !hid; try { localStorage.setItem('openGrp', JSON.stringify(openGrp)); } catch { }
+    } }, arrow, h('img', { class: 'pl-ic', src: 'img/sec-alien.png', alt: '' }), h('b', {}, t), h('span', { class: 'mut' }, ` ${rs.length}개`)), box);
+  }
+}
 function renderPogList() {
   const q = $('#pog-search').value.trim().toLowerCase();
   const list = $('#pog-list'); list.innerHTML = '';
   const rows = state.pogs.filter(p => !q || [p.storeName, p.branchName, p.storeCode, p.manager].join(' ').toLowerCase().includes(q));
   if (!rows.length) list.append(h('div', { class: 'mut pad' }, 'POG가 없어요.'));
-  rows.forEach(p => list.append(pogListItem(p, state.currentPog?.id === p.id, () => openPog(p.id))));
+  appendOpenGroups(list, rows, pogStore, p => pogListItem(p, state.currentPog?.id === p.id, () => openPog(p.id)), q);
 }
 
 /* ---------- 2.1 편집기 ---------- */
@@ -3500,7 +3520,7 @@ function renderTrList() {
   list.innerHTML = '';
   const rows = state.pogs.filter(p => p.status === 'final' && (!q || [p.storeName, p.branchName, p.storeCode, p.manager].join(' ').toLowerCase().includes(q)));
   if (!rows.length) list.append(h('div', { class: 'mut pad' }, '최종 POG가 없어요.'));
-  rows.forEach(p => list.append(pogListItem(p, tr.pog?.id === p.id, () => openTr(p.id))));
+  appendOpenGroups(list, rows, pogStore, p => pogListItem(p, tr.pog?.id === p.id, () => openTr(p.id)), q);
 }
 function closeTr() {
   tr.unsubs.forEach(u => u()); tr.unsubs = []; tr.unsubDoc?.(); tr.unsubDw?.(); tr.unsubDoc = tr.unsubDw = null; tr.dwKey = null; tr.pog = null; tr.fixtures = []; tr.doc = {}; tr.active = '__cover'; tr.blocks = new Map();
@@ -3848,12 +3868,15 @@ const SC_COLOR = { global: '#f7931e', vmd: '#3d8bd9', interior: '#8a63c9', pog: 
 const SC_DW = 24; // 하루 폭 (px)
 const sc = { tasks: new Map(), lines: new Map(), loaded: false };
 let scFilter = 'next';
+// 매장이 오픈했는지: 매장 등록에서 고른 값(opened true/false)이 먼저, 안 골랐으면 오픈 예상일이 지났는지 (사용자)
+const stOpened = st => typeof st.opened === 'boolean' ? st.opened : (dayNum(st.openDate) != null && dayNum(st.openDate) < todayNum());
 const dayNum = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : null; };
 const dayStr = n => new Date(n * 864e5).toISOString().slice(0, 10);
 const todayNum = () => { const t = new Date(); return Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) / 864e5; };
 const scAll = () => ['admin', 'global', 'editor'].includes(state.level);
 const scCan = dept => scAll() || (['vmd', 'interior', 'pog'].includes(state.level) && state.level === dept);
-function scDday(n) {
+function scDday(n, st) {
+  if (st && stOpened(st) && (n == null || n > todayNum())) return { t: '오픈 완료', c: 'past' }; // 매장 등록에서 '오픈 완료'로 고른 매장
   if (n == null) return { t: '오픈일 미정', c: 'none' };
   const d = n - todayNum();
   if (d === 0) return { t: 'D-DAY', c: 'today' };
@@ -3935,8 +3958,8 @@ function renderSchedule() {
   const keepX = $('#sc-body .gt-scroll')?.scrollLeft, keepY = $('#sc-body .gt-scroll')?.scrollTop;
   const today = todayNum();
   const rows = state.stores.map(st => ({ st, n: dayNum(st.openDate) }));
-  const pick = rows.filter(r => scFilter === 'all' || (scFilter === 'past' ? r.n != null && r.n < today : r.n == null || r.n >= today));
-  pick.sort((a, b) => (a.n == null) - (b.n == null) || (scFilter === 'past' ? b.n - a.n : a.n - b.n) || String(a.st.code).localeCompare(String(b.st.code)));
+  const pick = rows.filter(r => scFilter === 'all' || (scFilter === 'past') === stOpened(r.st));
+  pick.sort((a, b) => (a.n == null) - (b.n == null) || (scFilter === 'past' ? (b.n ?? 0) - (a.n ?? 0) : a.n - b.n) || String(a.st.code).localeCompare(String(b.st.code)));
   $('#sc-count').textContent = `${pick.length}개 매장`;
   body.innerHTML = '';
   if (!pick.length) { body.append(h('p', { class: 'mut pad' }, scFilter === 'past' ? '아직 오픈한 매장이 없어요.' : "오픈 예정인 매장이 없어요. '매장 등록'에서 먼저 넣어 주세요.")); return; }
@@ -3955,7 +3978,7 @@ function renderSchedule() {
   const weekend = [];
   for (let n = a; n <= b; n++) { const wd = new Date(n * 864e5).getUTCDay(); if (wd === 0 || wd === 6) weekend.push(n); }
   for (const { st, n: open } of pick) {
-    const dd = scDday(open), tasks = scTasksOf(st), lines = sc.lines.get(st.id) || {};
+    const dd = scDday(open, st), tasks = scTasksOf(st), lines = sc.lines.get(st.id) || {};
     const d = state.dwMap.get(st.id), fin = d && dwFinalNo(d);
     const pogs = state.pogs.filter(p => p.storeId === st.id || (st.code && String(p.storeCode || '').trim() === String(st.code).trim()));
     const chip = (label, cls, view) => h('button', { class: 'sc-step ' + cls, onclick: () => go(view) }, label);
@@ -4048,7 +4071,7 @@ function renderStores() {
   const body = $('#st-body'); if (!body) return;
   const ed = canEdit('stores');
   body.innerHTML = '';
-  if (!state.stores.length) { body.append(h('tr', {}, h('td', { colspan: 7, class: 'mut pad' }, '등록된 매장이 없어요.'))); return; }
+  if (!state.stores.length) { body.append(h('tr', {}, h('td', { colspan: 8, class: 'mut pad' }, '등록된 매장이 없어요.'))); return; }
   for (const st of state.stores) {
     const inp = (f, type = 'text') => {
       const el = h('input', { type, value: st[f] || '', disabled: !ed });
@@ -4062,7 +4085,13 @@ function renderStores() {
     const d = state.dwMap.get(st.id);
     const fin = d && dwFinalNo(d);
     const pogs = state.pogs.filter(p => String(p.storeCode) === String(st.code));
-    body.append(h('tr', {}, h('td', {}, inp('code')), h('td', {}, inp('partner')), h('td', {}, inp('branch')), h('td', {}, inp('openDate', 'date')),
+        const op = stOpened(st);
+    const sel = h('select', { class: 'st-open' + (op ? ' done' : ''), disabled: !ed, title: typeof st.opened === 'boolean' ? '' : '아직 안 골라서 오픈 예상일로 정했어요' },
+      h('option', { value: 'plan', selected: !op }, '오픈 예정'), h('option', { value: 'open', selected: op }, '오픈 완료'));
+    sel.addEventListener('change', async () => {
+      await updateDoc(doc(db, 'stores', st.id), { opened: sel.value === 'open', updatedAt: serverTimestamp(), updatedBy: me() }); toast('수정했어요');
+    });
+    body.append(h('tr', {}, h('td', {}, inp('code')), h('td', {}, inp('partner')), h('td', {}, inp('branch')), h('td', {}, inp('openDate', 'date')), h('td', {}, sel),
       h('td', { class: 'st-dw' }, d?.latestNo ? `ver.${d.latestNo}${fin ? ` · ★ver.${fin}` : ''}${d.area ? ` · ${d.area}평` : ''}` : '없음'),
       h('td', { class: 'st-dw' }, pogs.length ? `${pogs.length}개${pogs.some(p => p.status === 'final') ? ' (최종 있음)' : ''}` : '없음'),
       // 매장 삭제는 관리자만 (규칙도 같음). 이 매장의 POG·도면도 함께 지움 (deleteStoreAll)
@@ -4071,11 +4100,11 @@ function renderStores() {
 }
 $('#st-add').addEventListener('submit', async e => {
   e.preventDefault();
-  const f = e.target, code = f.code.value.trim(), partner = f.partner.value.trim(), branch = f.branch.value.trim(), openDate = f.open.value;
+  const f = e.target, code = f.code.value.trim(), partner = f.partner.value.trim(), branch = f.branch.value.trim(), openDate = f.open.value, opened = f.opened.value === 'open';
   if (!code || !partner || !branch) return;
   if (state.stores.some(x => String(x.code) === code)) { toast('이미 등록된 매장코드예요'); return; }
   try {
-    await addDoc(collection(db, 'stores'), { code, partner, branch, openDate, createdAt: serverTimestamp(), createdBy: me() });
+    await addDoc(collection(db, 'stores'), { code, partner, branch, openDate, opened, createdAt: serverTimestamp(), createdBy: me() });
     toast('매장을 등록했어요'); f.reset(); f.code.focus();
   } catch (err) { toast('등록 실패: ' + err.message); }
 });
@@ -4123,13 +4152,13 @@ function renderDwList() {
   const dq = $('#dw-search').value.trim();
   if (!rows.length && dq) list.append(h('div', { class: 'mut pad' }, `'${dq}'와 맞는 매장이 없어요. `, h('button', { class: 'btn small', onclick: () => { $('#dw-search').value = ''; renderDwList(); $('#dw-search').focus(); } }, '검색 지우기')));
   else if (!rows.length) list.append(h('div', { class: 'mut pad' }, dw.tab !== 'up' ? '내보낸 도면이 있는 매장이 없어요.' : '등록된 매장이 없어요. 처음 화면의 \'매장 등록\'에서 먼저 등록해주세요.'));
-  for (const st of rows) {
+  appendOpenGroups(list, rows, st => st, st => {
     const d = state.dwMap.get(st.id);
     const sub = !d?.latestNo ? '도면 없음' : `ver.${d.latestNo}${d.latestExported ? '' : ' 작성 중'}${dwFinalNo(d) ? ` · ★ver.${dwFinalNo(d)}` : ''}`;
-    list.append(h('div', { class: 'pitem' + (dw.id === st.id ? ' on' : ''), onclick: () => openDw(st.id) },
+    return h('div', { class: 'pitem' + (dw.id === st.id ? ' on' : ''), onclick: () => openDw(st.id) },
       h('div', { class: 'pi-top' }, h('b', {}, storeName(st)), d?.status === 'final' ? h('span', { class: 'badge final' }, '내보냄') : d?.latestNo ? h('span', { class: 'badge draft' }, '작성 중') : null),
-      h('div', { class: 'pi-sub' }, `${st.code} · ${sub}`)));
-  }
+      h('div', { class: 'pi-sub' }, `${st.code} · ${sub}`));
+  }, dq);
   $('#dw-empty').replaceChildren(...(dw.tab === 'up'
     ? [h('div', { class: 'upload-rule' }, h('b', {}, '업로드 파일은 SVG 파일'), ' · ', h('b', {}, '글씨는 윤곽선 만들기 하지 말아주세요'),
         h('div', { class: 'mut' }, '한글 매대명이 들어간 도면 파일 하나만 올리면 돼요. 영문 도면은 이 파일에서 글자만 바꿔 만들어요.')),
@@ -5592,7 +5621,7 @@ function renderOnlineList() {
   const list = $('#on-list'); list.innerHTML = '';
   const rows = state.pogs.filter(p => p.status === 'final' && (!q || [p.storeName, p.branchName, p.storeCode, p.manager].join(' ').toLowerCase().includes(q)));
   if (!rows.length) list.append(h('div', { class: 'mut pad' }, '최종 POG가 없어요.'));
-  rows.forEach(p => list.append(pogListItem(p, state.viewer.pog?.id === p.id, () => openViewer(p.id))));
+  appendOpenGroups(list, rows, pogStore, p => pogListItem(p, state.viewer.pog?.id === p.id, () => openViewer(p.id)), q);
 }
 function closeViewer() {
   const v = state.viewer; v.unsubPog?.(); v.unsubFx?.(); v.unsubTr?.();
@@ -6874,9 +6903,11 @@ function renderFxdList() {
   const box = $('#fxd-list'); if (!box) return;
   const q = ($('#fxd-search')?.value || '').trim().toLowerCase();
   const rows = state.pogs.filter(p => (fxd.mode === 'make' || p.status === 'final') && (!q || [p.storeName, p.branchName, p.storeCode].join(' ').toLowerCase().includes(q)));
-  box.replaceChildren(...(rows.length ? rows.map(p => h('div', { class: 'pitem' + (p.id === fxd.pogId ? ' on' : ''), onclick: () => openFxd(p.id) },
+  box.replaceChildren();
+  if (!rows.length) { box.append(h('p', { class: 'mut pad' }, fxd.mode === 'make' ? 'POG가 없어요.' : '최종 POG가 없어요.')); return; }
+  appendOpenGroups(box, rows, pogStore, p => h('div', { class: 'pitem' + (p.id === fxd.pogId ? ' on' : ''), onclick: () => openFxd(p.id) },
     h('div', { class: 'pi-top' }, h('b', {}, p.branchName || p.storeName || '(이름 없음)'), p.status === 'final' ? h('span', { class: 'badge final' }, '최종') : h('span', { class: 'badge' }, '작성 중')),
-    h('div', { class: 'pi-sub' }, `${p.storeCode || ''} · 매대 ${p.fixtureCount || 0}`))) : [h('p', { class: 'mut pad' }, fxd.mode === 'make' ? 'POG가 없어요.' : '최종 POG가 없어요.')]));
+    h('div', { class: 'pi-sub' }, `${p.storeCode || ''} · 매대 ${p.fixtureCount || 0}`)), q);
 }
 function setFxdMode(v) {
   fxd.mode = FXD_MODES[v] || 'make';
