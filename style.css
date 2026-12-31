@@ -1249,3 +1249,7 @@ body.pfit .pages .page-block { scroll-snap-align: start; scroll-margin-top: 12px
 .gt-bar.short { overflow: visible; }
 .gt-bar.short span { position: absolute; left: calc(100% + 4px); top: 0; overflow: visible; color: #333; font-weight: 600; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
 .gt-bar.open.short span { color: #d61518; }
+
+.sc-ed-days { margin-top: 8px; font-weight: 700; color: var(--or-d, #d97a00); font-size: 14px; }
+.sc-ed-days:empty { display: none; }
+.sc-ed-days.bad { color: #d61518; }

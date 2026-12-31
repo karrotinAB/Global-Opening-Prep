@@ -3925,12 +3925,17 @@ function scEdit(st, t) {
   const name = h('input', { value: t.name || '', placeholder: '업무 이름 (예: 레이아웃 작업)' });
   const dept = h('select', { disabled: !scAll() }, ...depts.map(([k, n]) => h('option', { value: k, selected: k === t.dept }, n)));
   const start = h('input', { type: 'date', value: t.start || '' }), end = h('input', { type: 'date', value: t.end || '' });
+  // 시작~끝 며칠인지 (사용자). 시작·끝 날 모두 셈
+  const days = h('div', { class: 'sc-ed-days' });
+  const showDays = () => { const s1 = dayNum(start.value), e1 = dayNum(end.value || start.value); days.textContent = s1 == null || e1 == null ? '' : e1 < s1 ? '끝 날짜가 시작보다 앞이에요' : `기간 ${e1 - s1 + 1}일`; days.classList.toggle('bad', s1 != null && e1 != null && e1 < s1); };
+  start.addEventListener('input', showDays); end.addEventListener('input', showDays); showDays();
   const ok = h('button', { class: 'btn primary' }, isNew ? '추가' : '저장');
   const del = isNew ? null : h('button', { class: 'btn ghost danger' }, '이 업무 지우기');
   const close = modal(h('div', { class: 'sc-edit' },
     h('h3', {}, `${storeName(st)} · ${isNew ? '업무 추가' : '업무 고치기'}`),
     h('label', {}, '업무', name), h('label', {}, '담당 부서', dept),
     h('div', { class: 'sc-ed-dates' }, h('label', {}, '시작', start), h('label', {}, '끝', end)),
+    days,
     h('p', { class: 'mut' }, '하루짜리 업무는 시작·끝을 같은 날로. 날짜를 비우면 왼쪽에 \'날짜 미정\'으로 보여요.'),
     h('div', { class: 'modal-act' }, del, ok)));
   name.focus();
