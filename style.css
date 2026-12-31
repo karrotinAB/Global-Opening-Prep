@@ -1253,3 +1253,6 @@ body.pfit .pages .page-block { scroll-snap-align: start; scroll-margin-top: 12px
 .sc-ed-days { margin-top: 8px; font-weight: 700; color: var(--or-d, #d97a00); font-size: 14px; }
 .sc-ed-days:empty { display: none; }
 .sc-ed-days.bad { color: #d61518; }
+
+.sc-partner { padding: 5px 8px; border: 1px solid #ccc; border-radius: 8px; font: inherit; font-size: 13px; background: #fff; }
+.sc-partner.on { border-color: var(--or, #f7931e); background: #fff4e6; font-weight: 700; }
