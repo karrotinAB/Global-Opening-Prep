@@ -3871,6 +3871,7 @@ const SC_NO_WHO = ['pog', 'mgmt']; // 담당자 칸 없는 줄 (사용자: POG·
 const SC_DW = 24; // 하루 폭 (px)
 const sc = { tasks: new Map(), lines: new Map(), loaded: false };
 let scFilter = 'next';
+let scPartner = localStorage.getItem('scPartner') || '';
 // 매장이 오픈했는지: 매장 등록에서 고른 값(opened true/false)이 먼저, 안 골랐으면 오픈 예상일이 지났는지 (사용자)
 const stOpened = st => typeof st.opened === 'boolean' ? st.opened : (dayNum(st.openDate) != null && dayNum(st.openDate) < todayNum());
 const dayNum = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : null; };
@@ -3967,11 +3968,20 @@ function renderSchedule() {
   const today = todayNum();
   // 오픈이 급한 순 (사용자): 기준 = 차트의 '오픈' 막대 날짜(옮겼으면 그 날짜, 아니면 오픈 예상일). 오픈한 매장은 최근 오픈 먼저, 날짜 없는 매장은 맨 뒤
   const rows = state.stores.map(st => { const o = scTasksOf(st).find(t => t.id === 'd8'); return { st, n: dayNum(o?.start || st.openDate), done: stOpened(st) }; });
-  const pick = rows.filter(r => scFilter === 'all' || (scFilter === 'past') === r.done);
+  // 업체별로 보기 (사용자): 고르기 목록 = 매장 등록의 파트너 이름
+  const psel = $('#sc-partner'), pname = st => String(st.partner || '').trim() || '(업체 이름 없음)';
+  if (psel) {
+    const names = [...new Set(state.stores.map(pname))].sort((x, y) => x.localeCompare(y));
+    if (scPartner && !names.includes(scPartner)) scPartner = '';
+    const want = names.map(n => n + ':' + state.stores.filter(st => pname(st) === n).length).join('|');
+    if (psel.dataset.k !== want) { psel.replaceChildren(h('option', { value: '' }, '모든 업체'), ...names.map(n => h('option', { value: n }, n + ' (' + state.stores.filter(st => pname(st) === n).length + ')'))); psel.dataset.k = want; }
+    psel.value = scPartner; psel.classList.toggle('on', !!scPartner);
+  }
+  const pick = rows.filter(r => (scFilter === 'all' || (scFilter === 'past') === r.done) && (!scPartner || pname(r.st) === scPartner));
   pick.sort((a, b) => a.done - b.done || (a.n == null) - (b.n == null) || (a.done ? (b.n ?? 0) - (a.n ?? 0) : a.n - b.n) || String(a.st.code).localeCompare(String(b.st.code)));
   $('#sc-count').textContent = `${pick.length}개 매장`;
   body.innerHTML = '';
-  if (!pick.length) { body.append(h('p', { class: 'mut pad' }, scFilter === 'past' ? '아직 오픈한 매장이 없어요.' : "오픈 예정인 매장이 없어요. '매장 등록'에서 먼저 넣어 주세요.")); return; }
+  if (!pick.length) { body.append(h('p', { class: 'mut pad' }, scPartner ? `'${scPartner}' 업체에 해당하는 매장이 없어요.` : scFilter === 'past' ? '아직 오픈한 매장이 없어요.' : "오픈 예정인 매장이 없어요. '매장 등록'에서 먼저 넣어 주세요.")); return; }
   const [a, b] = scRange(pick.map(r => r.st)), days = b - a + 1, W = days * SC_DW;
   const scroll = h('div', { class: 'gt-scroll' });
   // 머리: 달 / 날짜·요일
@@ -4077,6 +4087,7 @@ function scNewDrag(e, st, dept, laneEl, a) {
   };
   addEventListener('pointermove', mv); addEventListener('pointerup', up);
 }
+$('#sc-partner')?.addEventListener('change', e => { scPartner = e.target.value; localStorage.setItem('scPartner', scPartner); sc.keep = null; $('#sc-body').innerHTML = ''; renderSchedule(); });
 $$('#sc-filter button').forEach(b => b.onclick = () => { scFilter = b.dataset.f; $$('#sc-filter button').forEach(x => x.classList.toggle('on', x === b)); sc.keep = null; $('#sc-body').innerHTML = ''; renderSchedule(); });
 
 function renderStores() {
